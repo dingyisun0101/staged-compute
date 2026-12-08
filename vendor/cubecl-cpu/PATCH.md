@@ -1,0 +1,40 @@
+# Local scoped-native extension
+
+Maintained private dependency of staged-compute. Base: the exact crates.io `cubecl-cpu`
+0.11.4 archive at upstream revision `d092bd99b1323d58c3c58c042da237b46bb17dfd`.
+Archive SHA-256: `a5622ec8466f1b1373c5b0e2e420f30a9b49ad06b1919232daaefb748d77941a`.
+Original MIT and Apache-2.0 licenses are retained. The normalized standalone
+manifest and upstream source are preserved. Unused registry metadata, the
+workspace-inherited original manifest and vendored lockfile are omitted. The
+registry cache is unmodified.
+
+`native::scope` uses the existing dispatcher workers for borrowed precompiled
+Rust jobs. No new pool or dependency is added. JIT tasks retain their engine,
+keepalive, dependency counter and barrier behavior. Dispatcher queue accounting
+increments before publication so a fast worker cannot decrement from zero.
+
+The only lifetime erasure is private in `native/task.rs`. An invariant scoped
+borrow grammar prevents escaping captures; completion tickets outlive closure
+captures and the scope body. All tickets drain before returning or propagating
+panics. A cleanup guard drains before the borrowed scope is destroyed; an
+unexpected failure of that final drain aborts rather than releasing live borrows.
+Dropping an unexecuted queue entry runs it synchronously. Nested scopes
+run inline. Outer native callers serialize, and at most capacity minus one
+workers execute native jobs while the caller participates. Compute additionally
+serializes pool use against JIT work with its existing backend arena.
+
+Native scopes are CPU-only. Domain types, numerical algorithms and grain policy
+remain outside this dependency. The original experimental scheduler variants
+are unchanged; the global pool still constructs the dispatcher.
+
+Native handoff spins for at most the existing 200 microsecond idle interval;
+JIT retains its yielding policy. Scope completion spins for at most 100
+microseconds before using a condition variable. Neither wait is unbounded.
+
+This directory is the explicitly maintained CPU source selected by the optional
+direct dependency in staged-compute's manifest. No consumer-side Cargo patch is
+needed. CubeCL's umbrella `cpu` feature is deliberately disabled; execution uses
+`cubecl_cpu::CpuRuntime` directly, preventing a second registry CPU runtime/pool.
+The CubeCL facade continues to supply shared kernel APIs and optional CUDA.
+Definition-only builds activate none of these CPU dependencies. This extension
+is not represented as an API supplied by the published upstream package.

@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-08",
+  "source_revision": "c6f27b3317da59293af43906269c56dc1ac2ed66",
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--features",
+        "cpu"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "--locked",
+        "-p",
+        "staged-consumer",
+        "--example",
+        "series_simulation"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "-p",
+        "staged-compute",
+        "--no-default-features"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-features",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "doc",
+        "--locked",
+        "--workspace",
+        "--all-features",
+        "--no-deps"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "python3",
+        "tools/check_docs.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "python3",
+        "tools/check_boundaries.py"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "unit_and_consumer_tests": 36,
+  "doctests": 6,
+  "limits": {
+    "cpu_equivalents": 9,
+    "memory_limit_bytes": 8589934592,
+    "memory_peak_bytes": 2615812096
+  },
+  "gpu_execution": "not repeated",
+  "performance": "not repeated",
+  "workflow_execution": "not repeated"
+}

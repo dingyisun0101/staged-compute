@@ -1,0 +1,32 @@
+[package]
+name = "staged-compute"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "Deferred definitions, resource admission and reusable CPU/CUDA execution"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/dingyisun0101/staged-compute"
+include = ["src/**", "docs/**", "examples/**", "README.md", "LICENSE", "Cargo.toml", "vendor/cubecl-cpu/**"]
+publish = false
+
+[features]
+default = []
+cpu = ["dep:cubecl", "dep:cubecl-cpu", "dep:cubecl-environment", "dep:cubecl-runtime"]
+cuda = ["cpu", "cubecl/cuda", "dep:cudarc", "dep:cubecl-runtime"]
+
+[dependencies]
+cubecl-cpu = { path = "vendor/cubecl-cpu", version = "=0.11.4", default-features = false, features = ["std"], optional = true }
+cubecl = { version = "=0.11.4", default-features = false, features = ["std"], optional = true }
+cubecl-environment = { version = "=0.11.4", default-features = false, features = ["std"], optional = true }
+cubecl-runtime = { version = "=0.11.4", default-features = false, features = ["std"], optional = true }
+cudarc = { version = "=0.19.10", default-features = false, features = ["std", "driver", "fallback-dynamic-loading", "cuda-version-from-build-system", "fallback-latest", "cublas", "cusolver", "cufft", "cusparse"], optional = true }
+
+[lints.rust]
+missing_docs = "deny"
+
+[workspace]
+members = ["tests/consumer"]
+default-members = ["."]
+resolver = "3"
+exclude = ["vendor/cubecl-cpu"]
