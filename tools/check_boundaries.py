@@ -21,8 +21,9 @@ def main():
     assert len(lightweight.strip().splitlines()) == 1, lightweight
     enabled = tree('--all-features')
     assert not re.search(r'\b(staged-math|physics_in_parallel|scientific-workflow)\b', enabled), enabled
-    cpu = {line.removesuffix(' (*)') for line in enabled.splitlines() if line.startswith('cubecl-cpu ')}
-    assert len(cpu) == 1 and '/vendor/cubecl-cpu)' in next(iter(cpu)), cpu
+    cpu = {line.removesuffix(' (*)') for line in enabled.splitlines() if line.startswith('staged-cubecl-cpu ')}
+    assert len(cpu) == 1, cpu
+    assert not any(line.startswith('cubecl-cpu ') for line in enabled.splitlines()), enabled
     assert 'cubecl/cpu' not in (ROOT / 'Cargo.toml').read_text()
     print('Execution boundaries: PASS (no upward dependencies; default runtime-free; one maintained CPU runtime)')
 

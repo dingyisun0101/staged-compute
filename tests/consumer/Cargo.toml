@@ -11,7 +11,7 @@ workflow = ["dep:scientific-workflow", "dep:serde", "dep:serde_json", "dep:tempf
 
 [dependencies]
 cubecl-runtime = { version = "=0.11.4", default-features = false, features = ["std"] }
-cubecl-cpu = { path = "../../vendor/cubecl-cpu", version = "=0.11.4", default-features = false, features = ["std"] }
+cubecl-cpu = { package = "staged-cubecl-cpu", path = "../../vendor/cubecl-cpu", version = "=0.1.0", default-features = false, features = ["std"] }
 staged-compute = { path = "../..", features = ["cpu"] }
 cubecl = { version = "=0.11.4", default-features = false, features = ["std"] }
 

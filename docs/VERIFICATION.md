@@ -50,3 +50,13 @@ are not active dependency edges. Peak charged memory was 2.44 GiB under the
 nine-CPU-equivalent/8 GiB task cap. See the [compact receipt](verification/initial.json).
 
 Workflow and real-device execution were not repeated during this split.
+
+## Registry release preparation
+
+The maintained CPU support package is named `staged-cubecl-cpu` 0.1.0, retaining
+its CubeCL 0.11.4 base and original Rust sources. Execution remains 0.1.0.
+The release reran all eight qualification commands: 36 CPU tests, six doctests,
+the domain example, independent default isolation, strict CUDA/all-feature
+Clippy/rustdoc and source/dependency checks passed. The public runtime API and
+numerical implementation are unchanged. [Release instructions](RELEASING.md)
+state archive inspection, dependency order and registry-consumer requirements.

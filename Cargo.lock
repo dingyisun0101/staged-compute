@@ -784,7 +784,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d44bb3fb8559ef4e7e107df09df37b7f5a5a7d45ab063148a0d25c1cdd13990"
 dependencies = [
  "cubecl-core",
- "cubecl-cpu 0.11.4 (registry+https://github.com/rust-lang/crates.io-index)",
+ "cubecl-cpu",
  "cubecl-cuda",
  "cubecl-environment",
  "cubecl-hip",
@@ -872,27 +872,6 @@ dependencies = [
  "pliron",
  "sanitize-filename",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "cubecl-cpu"
-version = "0.11.4"
-dependencies = [
- "bytemuck",
- "crossbeam-utils",
- "cubecl-common",
- "cubecl-core",
- "cubecl-environment",
- "cubecl-llvm",
- "cubecl-server",
- "cubecl-std",
- "derive-new",
- "libc",
- "log",
- "pliron",
- "spin",
- "sysinfo",
- "winapi",
 ]
 
 [[package]]
@@ -3219,9 +3198,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -4308,10 +4287,10 @@ name = "staged-compute"
 version = "0.1.0"
 dependencies = [
  "cubecl",
- "cubecl-cpu 0.11.4",
  "cubecl-environment",
  "cubecl-runtime",
  "cudarc",
+ "staged-cubecl-cpu",
 ]
 
 [[package]]
@@ -4319,13 +4298,34 @@ name = "staged-consumer"
 version = "0.0.0"
 dependencies = [
  "cubecl",
- "cubecl-cpu 0.11.4",
  "cubecl-runtime",
  "scientific-workflow",
  "serde",
  "serde_json",
  "staged-compute",
+ "staged-cubecl-cpu",
  "tempfile",
+]
+
+[[package]]
+name = "staged-cubecl-cpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "crossbeam-utils",
+ "cubecl-common",
+ "cubecl-core",
+ "cubecl-environment",
+ "cubecl-llvm",
+ "cubecl-server",
+ "cubecl-std",
+ "derive-new",
+ "libc",
+ "log",
+ "pliron",
+ "spin",
+ "sysinfo",
+ "winapi",
 ]
 
 [[package]]

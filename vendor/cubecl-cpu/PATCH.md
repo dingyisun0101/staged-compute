@@ -1,10 +1,10 @@
-# Local scoped-native extension
+# Maintained scoped-native CPU extension
 
-Maintained private dependency of staged-compute. Base: the exact crates.io `cubecl-cpu`
+Published as `staged-cubecl-cpu`, an internal implementation dependency of staged-compute. Base: the exact crates.io `cubecl-cpu`
 0.11.4 archive at upstream revision `d092bd99b1323d58c3c58c042da237b46bb17dfd`.
 Archive SHA-256: `a5622ec8466f1b1373c5b0e2e420f30a9b49ad06b1919232daaefb748d77941a`.
-Original MIT and Apache-2.0 licenses are retained. The normalized standalone
-manifest and upstream source are preserved. Unused registry metadata, the
+Original MIT and Apache-2.0 licenses are retained. This distribution selects the MIT license option; original notices remain.
+The standalone manifest identifies this maintained fork; upstream source is preserved. Unused registry metadata, the
 workspace-inherited original manifest and vendored lockfile are omitted. The
 registry cache is unmodified.
 
@@ -32,7 +32,8 @@ JIT retains its yielding policy. Scope completion spins for at most 100
 microseconds before using a condition variable. Neither wait is unbounded.
 
 This directory is the explicitly maintained CPU source selected by the optional
-direct dependency in staged-compute's manifest. No consumer-side Cargo patch is
+direct registry dependency in staged-compute's published manifest. Repository
+development uses the same package through its versioned path. No consumer-side Cargo patch is
 needed. CubeCL's umbrella `cpu` feature is deliberately disabled; execution uses
 `cubecl_cpu::CpuRuntime` directly, preventing a second registry CPU runtime/pool.
 The CubeCL facade continues to supply shared kernel APIs and optional CUDA.

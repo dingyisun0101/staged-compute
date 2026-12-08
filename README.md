@@ -12,17 +12,17 @@ automatically. A live mutable instance cannot be cloned into an alias.
 
 ## Use
 
-Rust 1.97 is pinned for development. The crate is not yet published to crates.io.
-Use the repository as a Git dependency and commit your application's Cargo.lock:
+Rust 1.97 is required. Add the crates.io dependency and commit your
+application's Cargo.lock:
 
 ```toml
 [dependencies]
-staged-compute = { git = "https://github.com/dingyisun0101/staged-compute", features = ["cpu"] }
+staged-compute = { version = "0.1.0", features = ["cpu"] }
 ```
 
 The default build is definition-only and brings no device runtime. `cpu` enables
 native CPU execution and scoped jobs in the shared CubeCL CPU pool. `cuda` adds
-CUDA and mixed placement. The maintained CPU extension is a private direct
+CUDA and mixed placement. The maintained `staged-cubecl-cpu` extension is an internal registry
 dependency; consumers need no Cargo patches or sibling checkout.
 
 ```rust
@@ -55,6 +55,7 @@ readback. Representation selection and numerical conversion remain owner policy.
 - [CPU and mixed mode](docs/GPU.md): hardware inspection, placement, coherence,
   CUDA prerequisites and automatic transfers.
 - [Domain facade example](docs/ERGONOMICS.md): an independently usable consumer.
+- [Release procedure](docs/RELEASING.md)
 - [Verification](docs/VERIFICATION.md) and [origin](docs/ORIGIN.md): current checks
   and separately retained historical evidence.
 - [staged-math](https://github.com/dingyisun0101/staged-math): mathematical objects
@@ -67,3 +68,5 @@ adapter, without a production dependency in either direction.
 
 Run `cargo test --workspace --features cpu` for ordinary CPU contracts.
 Optional Workflow and real-GPU suites have separate scopes; see verification.
+
+Licensed under [MIT](LICENSE). Bundled third-party notices are retained by their owning packages.

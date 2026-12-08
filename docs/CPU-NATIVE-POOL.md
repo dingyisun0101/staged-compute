@@ -19,10 +19,11 @@ before return or panic propagation. Nested scopes execute inline; recursive
 compute execution from a native scope is rejected. The caller participates and
 at most the admitted CPU capacity minus one additional workers run jobs.
 
-The [maintained backend extension](../vendor/cubecl-cpu/PATCH.md) records the exact
+The [maintained backend extension](https://github.com/dingyisun0101/staged-compute/blob/main/vendor/cubecl-cpu/PATCH.md) records the exact
 upstream source, licenses, dispatcher changes and lifetime-erasure invariant.
-It is an optional direct path dependency within this repository, so a Git
-consumer receives it automatically. The upstream CubeCL CPU facade feature is
+It is published as the optional `staged-cubecl-cpu` registry dependency.
+Repository development uses its versioned path; registry consumers receive the
+same maintained implementation automatically. The upstream CubeCL CPU facade feature is
 not enabled: all CPU work uses this single maintained runtime and pool.
 
 The [public consumer tests](../tests/consumer/src/resources/native_pool.rs)

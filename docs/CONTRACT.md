@@ -59,7 +59,7 @@ panic propagation; detached jobs are unavailable. Nested native scopes run
 inline. Recursive compute execution from native bodies or workers is rejected.
 Scalar specialization, partitioning and grain remain primitive-owned. Native
 scope participation is bounded by the admitted process-visible CPU capacity.
-The [maintained CPU extension](../vendor/cubecl-cpu/PATCH.md) is a private direct
+The [maintained CPU extension](https://github.com/dingyisun0101/staged-compute/blob/main/vendor/cubecl-cpu/PATCH.md) is an internal registry
 dependency. External consumers need no workspace override.
 Host<T> requires
 independent mutable data under Clone; sharing immutable data is permitted.
