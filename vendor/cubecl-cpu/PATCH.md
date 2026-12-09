@@ -13,6 +13,10 @@ Rust jobs. No new pool or dependency is added. JIT tasks retain their engine,
 keepalive, dependency counter and barrier behavior. Dispatcher queue accounting
 increments before publication so a fast worker cannot decrement from zero.
 
+Pending native-job accounting uses `AtomicUsize::try_update`, stable since Rust
+1.95. The older `fetch_update` spelling is deprecated on current stable Rust;
+its replacement preserves the checked increment and atomic memory orderings.
+
 The only lifetime erasure is private in `native/task.rs`. An invariant scoped
 borrow grammar prevents escaping captures; completion tickets outlive closure
 captures and the scope body. All tickets drain before returning or propagating

@@ -31,7 +31,7 @@ impl State {
     /// Count before a borrow is erased or submitted; overflow cannot wrap to zero.
     pub(super) fn ticket(self: &Arc<Self>) -> Ticket {
         self.pending
-            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| n.checked_add(1))
+            .try_update(Ordering::AcqRel, Ordering::Relaxed, |n| n.checked_add(1))
             .expect("too many scoped CPU jobs");
         Ticket(Arc::clone(self))
     }

@@ -56,12 +56,16 @@ impl Value for Series {
         let bytes = context.read(buffer)?;
         Ok(match self.spec.precision {
             Precision::F32 => bytes
-                .chunks_exact(4)
-                .map(|bytes| f64::from(f32::from_ne_bytes(bytes.try_into().unwrap())))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|bytes| f64::from(f32::from_ne_bytes(*bytes)))
                 .collect(),
             Precision::F64 => bytes
-                .chunks_exact(8)
-                .map(|bytes| f64::from_ne_bytes(bytes.try_into().unwrap()))
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|bytes| f64::from_ne_bytes(*bytes))
                 .collect(),
         })
     }

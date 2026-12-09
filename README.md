@@ -12,7 +12,8 @@ automatically. A live mutable instance cannot be cloned into an alias.
 
 ## Use
 
-Rust 1.97 is required. Add the crates.io dependency and commit your
+Repository development uses Rust 1.100.1, pinned in `rust-toolchain.toml`.
+The minimum supported Rust version remains 1.97. Add the crates.io dependency and commit your
 application's Cargo.lock:
 
 ```toml

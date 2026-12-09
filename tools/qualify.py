@@ -18,6 +18,7 @@ def main():
         ['cargo', 'test', '--locked', '--workspace', '--features', 'cpu'],
         ['cargo', 'run', '--locked', '-p', 'staged-consumer', '--example', 'series_simulation'],
         ['cargo', 'check', '--locked', '-p', 'staged-compute', '--no-default-features'],
+        ['cargo', '+1.97.0', 'check', '--locked', '-p', 'staged-compute', '--features', 'cpu'],
         ['cargo', 'clippy', '--locked', '--workspace', '--all-features', '--all-targets', '--', '-D', 'warnings'],
         ['cargo', 'doc', '--locked', '--workspace', '--all-features', '--no-deps'],
         [sys.executable, 'tools/check_docs.py'],

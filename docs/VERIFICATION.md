@@ -15,8 +15,27 @@ the runnable domain example, the default definition-only build, strict
 all-feature Clippy and rustdoc, and local documentation links. It writes compact
 logs and `commands.json` beneath `target/verification` (override with
 `STAGED_VERIFICATION_DIR`). It stops at the first failure and changes no baseline.
-Rust 1.97, a C/C++ toolchain and LLVM prerequisites of the pinned CubeCL backend
-must be available. CPU JIT tests actually execute native kernels.
+Development is pinned to Rust 1.100.1. Install Rust 1.97.0 as well for the
+explicit minimum-version check (`rustup toolchain install 1.97.0 --profile minimal`).
+A C/C++ toolchain and LLVM prerequisites of the pinned CubeCL backend must be
+available. CPU JIT tests actually execute native kernels. Historical receipts
+retain the compiler and commands originally used; upgrading the development
+toolchain does not regenerate them.
+
+## Rust 1.100.1 qualification
+
+On 9 December 2026, all nine qualification commands passed with the development
+pin at Rust 1.100.1 and the separate Rust 1.97.0 minimum-version build. CPU tests,
+doctests, the example, strict CUDA/all-feature Clippy and rustdoc, dependency
+boundaries and documentation links passed under the 30% CPU/RAM cap.
+
+The deprecated atomic `fetch_update` alias now uses its `try_update` implementation
+(stable since Rust 1.95), retaining the closures and atomic memory orderings.
+Fixed-size byte decoding in the consumer fixture uses slice arrays. Public APIs,
+dependency versions and numerical expectations are unchanged. No new performance
+or real-device measurements were made. The [compiler receipt](verification/rust-1.100.1.json)
+records commands, source hashes and verified resource limits; historical receipts
+retain their original compiler.
 
 ## Resource limits
 

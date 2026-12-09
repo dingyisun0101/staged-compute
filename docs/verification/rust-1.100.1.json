@@ -1,0 +1,266 @@
+{
+  "api_rendering_review": null,
+  "base_commit": "ced4aad8098586db4f9f86bf9e329e7f3d8fefd1",
+  "baseline_producers_executed": false,
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "checked_at": "2026-12-09T19:33:34.333351+00:00",
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--workspace",
+        "--features",
+        "cpu"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "run",
+        "--locked",
+        "-p",
+        "staged-consumer",
+        "--example",
+        "series_simulation"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "-p",
+        "staged-compute",
+        "--no-default-features"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "+1.97.0",
+        "check",
+        "--locked",
+        "-p",
+        "staged-compute",
+        "--features",
+        "cpu"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-features",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "doc",
+        "--locked",
+        "--workspace",
+        "--all-features",
+        "--no-deps"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "/home/acht/micromamba/bin/python3",
+        "tools/check_docs.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "/home/acht/micromamba/bin/python3",
+        "tools/check_boundaries.py"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "dependency_versions_changed": false,
+  "historical_receipts_rewritten": false,
+  "minimum_supported_rust": "1.97",
+  "numerical_changes": "No formulas, traversal order, fixed-size chunk remainders, precision, atomic orderings or expected outputs changed. Fixed slice arrays replace equivalent exact-chunk iterators; deprecated fetch_update calls use their try_update implementation.",
+  "official_release": "https://blog.rust-lang.org/2026/11/27/Rust-1.100.1/",
+  "performance_measured": false,
+  "publication_performed": false,
+  "real_gpu_execution_tested": false,
+  "repository": "staged-compute",
+  "resource_limits": {
+    "allowed_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "command": [
+      "python3",
+      "/tmp/staged-rust-1.100.1-checks.py",
+      "staged-compute",
+      "staged-math",
+      "staged-physics"
+    ],
+    "cpu_equivalents": 9,
+    "exit_code": 1,
+    "memory_limit_bytes": 8589934592,
+    "physical_memory_bytes": 32881106944,
+    "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+    "resource_fraction": 0.3,
+    "usage": {
+      "cpu.stat": "usage_usec 7634038\nuser_usec 5824163\nsystem_usec 1809875\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 64\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+      "memory.peak": "827527168"
+    },
+    "verified": {
+      "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261209T192410863987Z.scope",
+      "cpu.max": [
+        900000,
+        100000
+      ],
+      "memory.max": 8589934592
+    },
+    "visible_cpu_count": 32
+  },
+  "resource_scope_note": "Compute passed all nine commands; this scope then stopped at the next repository, math, on its formatting check. Math was corrected and requalified separately.",
+  "source_sha256": {
+    "Cargo.lock": "b93119850dae54ce488ee3ad40cbb7f71dab5a1aa767e9bcde9c0a92f3abde59",
+    "Cargo.toml": "bd648ee926725c29b8c72f2b91a5c4dd043d7f1d6b4a60ca3c35b952551a7bd7",
+    "rust-toolchain.toml": "77dc22d16ad4eee400d0f656e5ec71c596daafa0e150111a035c69224958cb64",
+    "src/backend.rs": "60139505f2aaf3e2b705161ec875c59369090b6b7eadf8c1ed8f6bdc3e92ca33",
+    "src/backend/buffer.rs": "c97af13e8295203cca94093c08d3788e72c1fa69873a3c1fb4d77bf41854439c",
+    "src/backend/coherence.rs": "9ba559ec72db9fbc947dd429da3112b676d13da1b7dc74c99dd27b87b85ebaaf",
+    "src/backend/coherence/ranges.rs": "b8a757044031658e4b257ee2f79c102dbf667c25deb4d0ca9cc1987763a34fac",
+    "src/backend/coherence/residency.rs": "82cd7e8524be4c13ee009dd3f236764d7ab4fb653d7a8d1cd36c1d403b310ae9",
+    "src/backend/cpu.rs": "067a7d7a15312ebe2c875cef373ee97af7b5cffc4459226a5f3b4eec0063614d",
+    "src/backend/cuda.rs": "7b90234645d65819277041c6cce536d251fa80ba878b20b347b42eec6da93cdd",
+    "src/backend/cuda/device.rs": "97b0e88cb4476e16e729f2c8d0e5de286df12d376154875451742739fb31b7d7",
+    "src/backend/cuda/external_stream.rs": "78ae474d0c352a6782bc161365418f1ea73523fd8854034d511ac05d111ead52",
+    "src/backend/host.rs": "07db69e4b2723e983dba5020434970f8b2b352abe96e1809aec4e1dc71e94753",
+    "src/definition.rs": "f58d2e83cf99df9bf023f8b8f5c455d117ef369e670c568c8c6da17425d4d714",
+    "src/definition/api.rs": "377184e45e0800a96f11fab65b340f8c9db4911b135cbb6f5a876e38cd3429d5",
+    "src/definition/node.rs": "2a442a90135ed7b5cfd5498a7741c61a13ad40ab375ab4a37466b62c2b1263fd",
+    "src/definition/operation.rs": "0305f1d7d16fcfc52e1cb390b8f76ba8d716b673802fd70e9cedaa9d5d691f19",
+    "src/definition/transition.rs": "02f2db664fe9cb0f9b2443778cebb195a1b645a8c188d99abd049e8cac2982c7",
+    "src/environment.rs": "c3fcbd2d257e58433769b7d2111c0ea9107cee78ebf4dda47a9dd3efb102b8eb",
+    "src/environment/cuda.rs": "355eadd199309828284fe6859f7e36517068732a120cc7ffb45bf49f3f08b3ad",
+    "src/environment/inspection.rs": "fbafcd49e2949f6f8fb432077a1b722a9ba267969ba6a707578e461d5ce85e6b",
+    "src/environment/libraries.rs": "ff41ce7087b2f011cf07a2adb9af707ca73a7f4465a00b565ecf70e3c18b3e2a",
+    "src/environment/report.rs": "40279e76f78fc47ee0a65b606dce97edb91a8cb75f09a22b99b9f6e6ff3121dc",
+    "src/error.rs": "c21221268a41d361c0c8838b104c00fd51425cca2a9f45dd120803fe4b023a94",
+    "src/error/failure.rs": "734db40a4a8d92daefb44324ec6f160a6d28424a4205d7112ede5dfa96483222",
+    "src/execution.rs": "9efdef8d6b6285aa292f0efe653e6351c86c152d4fa38fa0d11d497d391214fb",
+    "src/execution/configuration.rs": "a6d863c7606d6dd70dc238396551660440d4bbf733804e6fc4135112b20d398c",
+    "src/execution/context.rs": "a46a7b6b5f96b8f5aaf22c833c16ebc3cbce840ca8f9cbb18d0ae9744f85a050",
+    "src/execution/edit.rs": "f2e06a7066e4074f01fbf06a210df4ff4e925260224935883aa3b3f112f9c3f5",
+    "src/execution/instance.rs": "7ee0e990aec94521e409b9452cca5af877af6f6fd6531575d40ea07de8cb8250",
+    "src/execution/kernel.rs": "060e4c9faa10e107aca29fcfffc489221421f5058cf5adb1b8d8ba656fc0ef11",
+    "src/execution/kernel/access.rs": "373f8422a19f2940ad50c5bb1c5d8325e18993c81f175ff4f71127fe609b410f",
+    "src/execution/kernel/cuda.rs": "1deeaed6a583edbbe0363ed4d7354576760bcabd49856dbd7cd89a433da51e95",
+    "src/execution/kernel/host.rs": "d8c9f500f6b57889485eee09c7129628a2db2c924516a4c5936c22911c249414",
+    "src/execution/kernel/scope.rs": "7290150e465147611f2da871ad0984a07504b9d878b131d43b66b0774e47ba6f",
+    "src/execution/kernel/transfer.rs": "553e2fb815ec6382c3adaf6ccb989c539f067f3a17cc9041816f7ce03049e294",
+    "src/execution/observation.rs": "16ef0afab0a7439cbddf6287cdd0481ca9c68411ff3ccdfda8f549bd2c75bf44",
+    "src/execution/stateful.rs": "9259c6571de7c325ef29a00b8efcead381e8cbbe5157be95e3139d7f8bbdda86",
+    "src/execution/target.rs": "8d837bed464c511b0668628d74c49e2ec1c4c1c3b510ecaec085bda9813d1a63",
+    "src/execution/tests.rs": "ae5dc59bec41a6425fb130fd3b6a46b65dd9f32dc784fb9900b8ef3711a7272b",
+    "src/execution/value.rs": "6cc2e8842f05788bea34f020e02b6c51f32c4018a0e53d706c8f1e39afcab22d",
+    "src/execution/verification.rs": "5517e3e4ff522f089220f70647128bc6b8d4049a94fa90f5a01b9a2f52720ffb",
+    "src/input.rs": "d4c0bcdc3e511757adbcbd7c1fe8bfca9e20fcce74ab7a3fef893c367c31c571",
+    "src/input/source.rs": "b904e79b783188dffb95fedc5b0a1013f62024a3f908495bb44602fd5a449e60",
+    "src/lib.rs": "606042132fadfad53067336e8e24034e6450a0120955fe35848ef6b6132a782e",
+    "src/prepare.rs": "68865be90c0128c6f311ae3fbba831c36c41822344276aa37194d2c02e8fff36",
+    "src/prepare/bindings.rs": "da1477151e05261a5e1041616b4328f7d0b840c93fcd6f703b03fe3b978c57fd",
+    "src/prepare/placement.rs": "13c4c5efeeeb9b6405c8f5635070a6b0257b921295470187a48d8f46693d73fe",
+    "src/prepare/placement/capabilities.rs": "7ae72d8fbe38728737400228273e96f01e5b9d63da102b610843914b3adffe37",
+    "src/prepare/placement/profile.rs": "ffd12028ac690bf79337d391ed3652971ced53979fbfa1258aebbd95eee458ea",
+    "src/prepare/placement/selection.rs": "cef6be4f4dcaf4cb919a7f00982b27e2c9ae90d1529fdf876b6507707bf47d8c",
+    "src/prepare/plan.rs": "7851abd43784c527fb290f87599ddbba5ac9f72c951f7b7c1dea7bc9c0d2de55",
+    "src/prepare/stateful.rs": "d4203971556a12d7d9cb600b78f05ee553ed9d54c9c44a5d26827986f9438332",
+    "src/resource.rs": "9c1a3223bbc8eb16714e0b02f22449a4bc9922e1729aa7f81e8d30978dad4726",
+    "src/resource/cpu.rs": "5569e062512a7149ef738d43577f113a0791cb5e6dc1f7195c256cc76d51ebc6",
+    "tests/consumer/Cargo.toml": "449f0fef3cb478c4d17ae81da4e95f46d130ebbdc5319b79a58e820a08c1a5ad",
+    "tests/consumer/examples/series_simulation.rs": "a7ee727c934ce031f94e09af4547cd0291fe24a55dc1990d7b1536340b7a16ef",
+    "tests/consumer/src/bin/staged-workflow.rs": "edbc2b3b01e43b68556861f6754a85d1a4b92b1963e06f2d865155a8a8728757",
+    "tests/consumer/src/composition.rs": "a45b72c85a95d6a0fbe6c84d14c9eae85aca28dc941eb5e092c89fdb357d8782",
+    "tests/consumer/src/fixture.rs": "1affad5286923ba4a28b8d1f0f1973ab6a8bb663570c33fc2332b89262170af9",
+    "tests/consumer/src/lib.rs": "06f79b0d3ad3740ba806aa6b4b8843f49aa3cc544e6c17963c856bda11c4e7e4",
+    "tests/consumer/src/resources.rs": "fbc4054056d2047d9f63dc73618c8c48b6589cfab1c7daa5c658134ff0a9924f",
+    "tests/consumer/src/resources/buffer.rs": "223a6523d490f26bb87a570c2cd955bff84f5885b1b954f9d66211f6ae32fffd",
+    "tests/consumer/src/resources/host.rs": "cada565a6d6e03f21947b85ae3f4089c872c848f968a68dcbf6c582f85f45196",
+    "tests/consumer/src/resources/native_pool.rs": "23da06324fefddf86e43089c50b7b0591a71d7d3a9f5f98a3870ea34dfc048af",
+    "tests/consumer/src/retained.rs": "feb0e52277acfcabb0f9d30c70fd8224203d905774370c0bed623e235bfee6b4",
+    "tests/consumer/src/simulation.rs": "c5b2eb75f1a820e58ef8eb850a3f3baa009d0aabc619a44464b38bfa64a7dff5",
+    "tests/consumer/src/simulation/observation.rs": "0ffc4ba429c38d65c30474cf01b94c8a1e63ac20b9054621e13fa18ff0bb4f5f",
+    "tests/consumer/src/simulation/tests.rs": "73c5cad2014fd5ce128ba7c803f3581ee0c5432c7e603af09dac8e5d3969406d",
+    "tests/consumer/src/step.rs": "a370275ea92735d166c70ba74b41500ee25715bdc4a16ac59db60e9aa5ea28d9",
+    "tests/consumer/src/workflow.rs": "69f822bbd55323624f12858f30ad13ecc4a9ad123c9fa29dc84e4a0f4326381f",
+    "tests/consumer/src/workflow/gpu.rs": "f36146941c4663c319808d5f6752c9550289acada675fc24c09f1838252dd727",
+    "tests/consumer/src/workflow/unit.rs": "1818d9c2e94f7c3a130d7b084cad81747f973ad836964c84f9a2be657fc4f021",
+    "tests/consumer/tests/gpu.rs": "9bbd0dd6cee4e99c2232c500454652218b8d64dbc7da35d87ed3692b19b5eb92",
+    "tests/consumer/tests/support/gpu.rs": "61ae797b0aef3112b4979671517202f54ad4bb9def786d68812e1fe8c2a0161f",
+    "tests/consumer/tests/workflow.rs": "0361e7198a71913123843a273540670f70c2d7eaeb9fab273c6c1da408b11141",
+    "tools/check_boundaries.py": "99116f0d3ba47c7a28c5cd4257209a46557696488992fee1b848b59c0ca027c2",
+    "tools/check_docs.py": "3f028de0b0de76273cbfa69caabd33d381277e011c2eea53912a9ba7782b73b0",
+    "tools/limited_run.py": "a5c1bc25b425aecb8bdac3f78eb7517d54f33b25fd096a294bb16ae00ce641ae",
+    "tools/qualify.py": "b3d3848e7fddb601bc0e835bf149bfb0a26f1eefa3c3aefc45d534d8619d648e",
+    "vendor/cubecl-cpu/Cargo.toml": "505536029a7a6298ceb3bcfa9794eea0848edba1892ba958939965f5b163e8bd",
+    "vendor/cubecl-cpu/src/compute/affinity/fallback.rs": "90cbb78ea3cf5d9d70a36527311b8c35c1f52bf4f3bdae5e3a314d9c68315797",
+    "vendor/cubecl-cpu/src/compute/affinity/linux.rs": "f348d396faace9ae3779971c156bdda2db790fcca2af722b36d26f6e6d18c478",
+    "vendor/cubecl-cpu/src/compute/affinity/macos.rs": "38549698fa90e64d191d5c003c8c7d7627489146f5584929bb5a28ec33814bc2",
+    "vendor/cubecl-cpu/src/compute/affinity/mod.rs": "988ca312b87c662d0271d54ed9f632b60a0160b846fee0732ccb8ee585af32a0",
+    "vendor/cubecl-cpu/src/compute/affinity/windows.rs": "b77bf953c291d93e4d0fbef0fa6e4960d9bfb2cd34079d8ccf87224c44346689",
+    "vendor/cubecl-cpu/src/compute/alloc_controller.rs": "422de30de406107d50bb0289d2929ba89feecd23aa9cb37bda68aeb6eb69ef55",
+    "vendor/cubecl-cpu/src/compute/cpu_kernel.rs": "630100b9024d38a301df3aca6ccfbb4a8746c127697ed9f71d8b8f618fb39c85",
+    "vendor/cubecl-cpu/src/compute/mod.rs": "b9a402b56a4ec306ecb2f7279d5cfa65f91184a07a89295846daadc436b15739",
+    "vendor/cubecl-cpu/src/compute/schedule.rs": "c64084583ee80d07a75b6e2b886951e38dd9e131a324c92760d6874753ca3f76",
+    "vendor/cubecl-cpu/src/compute/server.rs": "bfdfedccee0c0e2b026fc3ef34dfc716dc96465e28d005dbbd28b8f9a56b8764",
+    "vendor/cubecl-cpu/src/compute/stream.rs": "91cd091ee7b1b61cc80591d07675ed6a374a3cb3137ca45456f4a26c807324ba",
+    "vendor/cubecl-cpu/src/compute/threadpool/compute_task.rs": "6716559db1ed7945563fc5625b544e6d3622277a9ee278a1fd3023c94659d6d8",
+    "vendor/cubecl-cpu/src/compute/threadpool/mod.rs": "5002e05a48483fccec8b8843453fda9945384b7979b6569c662e8066e44adbbe",
+    "vendor/cubecl-cpu/src/compute/threadpool/scheduler/aside.rs": "525ec671a30df508927aebf705d881157e4bf5433499c1a569f2e5f2113d1293",
+    "vendor/cubecl-cpu/src/compute/threadpool/scheduler/dispatcher.rs": "82c4ad475d177332a02f8ecc4544e0d467dcbef4411717194f8b06f997b43023",
+    "vendor/cubecl-cpu/src/compute/threadpool/scheduler/dispatcher/task.rs": "6633592f0f1e34feee9d70fed671912c22c704d0b61d735df981127f3f899f5d",
+    "vendor/cubecl-cpu/src/compute/threadpool/scheduler/mod.rs": "13cc23e7891c452740c55a45d9f3bb3c74ce940d38684488733a100262b9e6e5",
+    "vendor/cubecl-cpu/src/compute/threadpool/scheduler/naive.rs": "0259dda30f63f2d7e7ea12b00b8bd41ee49b516433cb52de1c5b75985af58509",
+    "vendor/cubecl-cpu/src/device.rs": "2d986c1891381899ea74df881fa24d75fdbfda5d149345cefea9f05addadf63b",
+    "vendor/cubecl-cpu/src/frontend/mod.rs": "8244a6234ec7528dbb720137ac4b3b6f6d8c0230710f84f4957a6a8b396fa93e",
+    "vendor/cubecl-cpu/src/frontend/unaligned_vector.rs": "9c398a0f5a27188327c909290b789c1e05a10c656594b12c03a689ce728c6342",
+    "vendor/cubecl-cpu/src/lib.rs": "e8a70081b7ddf3eeee8bf333ecf3b32feae6a927de82858cabf857d65dd1982e",
+    "vendor/cubecl-cpu/src/native.rs": "a0665691c5de28572c3ac33837503776b0d73ec8147969cfe9e6c08ec20642f2",
+    "vendor/cubecl-cpu/src/native/scope.rs": "019fbc57e01c720c84b685c8eda87053501ff814c0b05a016cf56190b8e29bb9",
+    "vendor/cubecl-cpu/src/native/state.rs": "672c61d43cd1b9286ca13bae6b949ea05ff4275403ab7bbaa3260d09303d39ca",
+    "vendor/cubecl-cpu/src/native/task.rs": "eb53984e33bfa35d7afe7e00e51c9b627ffba8b1730647a169c6673ad9ed092a",
+    "vendor/cubecl-cpu/src/processor_times.rs": "ba4c444878b3743ad364bf987b2415da289413f778562f52a9bf31ce06aa2d9d",
+    "vendor/cubecl-cpu/src/runtime.rs": "e9737c047862e5a4dbc3de29db1bf86ae6413ccbce9070b9e70f788fb14b7e61"
+  }
+}

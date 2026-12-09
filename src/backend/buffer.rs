@@ -20,7 +20,7 @@ impl Memory {
     #[cfg(feature = "cpu")]
     pub(crate) fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Reservation> {
         self.used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
                 used.checked_add(bytes)
                     .filter(|next| self.limit.is_none_or(|limit| *next <= limit))
             })
