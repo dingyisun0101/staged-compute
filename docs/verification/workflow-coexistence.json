@@ -1,0 +1,237 @@
+{
+  "base_commit": "fd91c5ce8e2edf0d764d433d2cf958f0e332e212",
+  "baseline_assets_changed": false,
+  "baseline_producers_executed": false,
+  "cases": [
+    "Native source -> native analysis uses the same linked native implementations as combined runs, without staged/CubeCL/CUDA dependencies.",
+    "Native source [0,-2,7] + 2 iterations -> staged 3 iterations -> native sum = 20; f32/auto and f64/isolated.",
+    "Competing native and backend tasks in one phase reject any overlapping numerical-owner lifetimes; downstream native completion demonstrates normal full-admission release.",
+    "Effect-free checks create no outputs; authored study/runtime/parameter files remain unchanged.",
+    "Scheduled observations contain exact expected values and iterations; backend environment is reported only for staged execution.",
+    "Cancellation follows sampled staged advancement, preserves completed native receipts and verified partial chunks, rejects incomplete input through the completed-data reader, and prevents downstream analysis.",
+    "Compute remains independent of Workflow; ordinary staged consumers do not include Workflow; native-only application has no staged/CubeCL/CUDA/LLVM graph edges."
+  ],
+  "checked_at": "2026-12-11T03:58:50.003744+00:00",
+  "commands": [
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--manifest-path",
+        "tests/native-workflow/Cargo.toml",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "tests/native-workflow/Cargo.toml",
+        "--test",
+        "native",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "staged-consumer",
+        "--features",
+        "workflow",
+        "--test",
+        "coexistence",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "-p",
+        "staged-consumer",
+        "--features",
+        "workflow",
+        "--test",
+        "workflow",
+        "--",
+        "--test-threads=1"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "tests/native-workflow/Cargo.toml",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--offline",
+        "-p",
+        "staged-consumer",
+        "--features",
+        "workflow",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "/home/acht/micromamba/bin/python3",
+        "tools/check_workflow_boundaries.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "/home/acht/micromamba/bin/python3",
+        "tools/check_boundaries.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "/home/acht/micromamba/bin/python3",
+        "tools/check_docs.py"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "dependency_versions_changed": false,
+  "initial_harness_failures": [
+    {
+      "logs": "target/verification/workflow-coexistence/03.log",
+      "reason": "Fixture asserted completed instead of canonical recording state complete; assertion corrected."
+    },
+    {
+      "logs": "target/verification/workflow-coexistence/20261211T035458404132Z/04.log",
+      "reason": "100 MB fixture capture budget did not cover the 164 MB backend-linked executable; matched the existing Workflow fixture 2 GB disk budget. CPU/RAM caps unchanged."
+    },
+    {
+      "logs": "target/verification/workflow-coexistence/20261211T035622644823Z/04.log",
+      "reason": "Fixture tried the completed-data reader on a cancelled recording; reader correctly rejected it. Test now requires that rejection and verifies immutable diagnostic chunks separately."
+    }
+  ],
+  "live_remote_provider_tested": false,
+  "numerical_algorithms_changed": false,
+  "performance_measured": false,
+  "public_runtime_api_changed": false,
+  "publication_performed": false,
+  "real_gpu_execution_tested": false,
+  "repository": "staged-compute",
+  "resource_limits": {
+    "allowed_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "command": [
+      "env",
+      "CARGO_HOME=/home/acht/Documents/dev/ChatGPT/Science-tools/Physics-in-Parallel/target/staged-cargo-home",
+      "CARGO_TARGET_DIR=/home/acht/Documents/dev/ChatGPT/Science-tools/Physics-in-Parallel/target/staged-build",
+      "CARGO_INCREMENTAL=0",
+      "CARGO_PROFILE_DEV_DEBUG=0",
+      "CARGO_PROFILE_TEST_DEBUG=0",
+      "python3",
+      "tools/qualify_workflow.py"
+    ],
+    "cpu_equivalents": 9,
+    "exit_code": 0,
+    "memory_limit_bytes": 8589934592,
+    "physical_memory_bytes": 32881102848,
+    "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+    "resource_fraction": 0.3,
+    "usage": {
+      "cpu.stat": "usage_usec 53243935\nuser_usec 49873180\nsystem_usec 3370755\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 527\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+      "memory.peak": "591515648"
+    },
+    "verified": {
+      "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261211T035721143499Z.scope",
+      "cpu.max": [
+        900000,
+        100000
+      ],
+      "memory.max": 8589934592
+    },
+    "visible_cpu_count": 32
+  },
+  "retained_logs": "target/verification/workflow-coexistence/20261211T035721195062Z",
+  "scope": "Native-only and native/staged application integration through the real detached engine, socket and local filesystem artifacts. No production runtime changes.",
+  "source_sha256": {
+    ".gitignore": "bb7625f97ffa94be8787ed52219d67b77cf09a264de76a358a9f394d7b5acb59",
+    "Cargo.lock": "38ad66fd1da1331eb1f09c376cba566ee4eb36544535afccd362fa2f53fb9e7b",
+    "Cargo.toml": "3b6c03cdfb03b763bb5b6f4b1392edf304ed2124876b3380f1d7eee7dad531e6",
+    "README.md": "460d308569b696d7c48315db0d32dee1a2952802d0af0457ca5d5e6293bf0078",
+    "docs/VERIFICATION.md": "216aa89caee2ac3c2c39ccf5a85aabee05ad2f0cea1681c081d0648197cdf5e1",
+    "docs/WORKFLOW.md": "9f24cba1ae67e7703277de12bf0d7a76f8804b465632a4e2c6988067277ecbbc",
+    "tests/consumer/Cargo.toml": "9eceed81983a76f7a31b14495d71609cd7886c9ec71ed09e3a84cd87079868bf",
+    "tests/consumer/src/workflow.rs": "5d08b1b51147217c42b67935519484cebd7ba183036d4256e4141dc0b97a9ebe",
+    "tests/consumer/src/workflow/coexistence.rs": "755f68195078d91dad646d35a6d1db959a5c7cb61a712412f6261aa3a5e105d4",
+    "tests/consumer/tests/coexistence.rs": "0bde0b21d5b31eaa1c20ea5bccf4db925e4bac184e1d77647203ebd97b3fb250",
+    "tests/native-workflow/Cargo.lock": "2bdb1a3781bd0fa911787a76443938049c7ba331de79fd89b12ebe62e7ec81e8",
+    "tests/native-workflow/Cargo.toml": "6929fd7122d26f6a8a2aba20b7e12dce4921b093e118415b8e24e8746c7f5af3",
+    "tests/native-workflow/src/activity.rs": "bb3eaef54efa608c76fdc78fbe9057a4894e953c02418b603c030e86937a526a",
+    "tests/native-workflow/src/analysis.rs": "3aefe91834b1829bc06664921ada08c62c61e4139750f003f3cfaf8e23742992",
+    "tests/native-workflow/src/lib.rs": "d0a86a0cb48e98a9d2876aa0140feb5faee260f7e18231bcd0d37238d139e2e7",
+    "tests/native-workflow/src/main.rs": "48bc037f9cdaab5c1080ca19e4668e8965ad28c41a70fba1c9e3e2a85a4a79ab",
+    "tests/native-workflow/src/recording.rs": "451709850c3da23a348a615593968a900c2363f5c0d1d822bc8893ca567d5427",
+    "tests/native-workflow/src/source.rs": "dce2a74fc9c6541debb984578060a2dc719e1afc66b62eec61bfaaf28b598fbb",
+    "tests/native-workflow/tests/native.rs": "b9e571d686c95e19ba6c28b8c95ca4a8db5999cf8847d4d45c2f06aaf67475bf",
+    "tests/support/workflow.rs": "82ec68c079d03153bc281463cc954ced4118f0c5153d4a54c6b1567d6884d8ff",
+    "tools/check_workflow_boundaries.py": "b93d28f60b02ce2f7fcf0c1fd3dbf7ed7515dfd8cf2e56b2c40b004481760bcd",
+    "tools/qualify_workflow.py": "3a99ca6f68a04af475d0e0b3d8cc6f6f16d2541dfe8c199a378f17fb1d3c18bb"
+  },
+  "tests": {
+    "coexistence": 2,
+    "existing_cpu_workflow_regressions": 6,
+    "native_only": 1,
+    "total_passed": 9
+  },
+  "workflow_revision": "c48994b7625b752d839c3f196e19d41a08d14e04"
+}

@@ -59,6 +59,23 @@ The optional Workflow integration fixture is selected with
 engine/socket/storage exchanges. Neither suite is a performance benchmark or
 stress qualification. Historical measurements remain under [origin](ORIGIN.md).
 
+The separately scoped [native/staged coexistence qualification](WORKFLOW.md)
+runs a native-only application and a combined dependency graph, including
+competing resource owners, cancellation, verified recording and dependency
+isolation. Use `tools/qualify_workflow.py` under `tools/limited_run.py`; it does
+not join the ordinary CPU unit-test runner.
+
+On 11 December 2026 UTC, all ten commands passed: nine real engine integration
+tests, both strict consumer Clippy checks, formatting, active dependency
+boundaries and local links. This includes native-only execution, f32/automatic
+and f64/isolated combined graphs, cancellation and the six existing CPU Workflow
+regressions. Every job ran within the verified 30% CPU/RAM ceiling (nine CPU
+equivalents, 8 GiB maximum here). No production runtime API, numerical algorithm,
+dependency version or baseline changed. See the
+[coexistence receipt](verification/workflow-coexistence.json) for source hashes,
+commands, retained initial harness failures and scope limits. CUDA execution and
+performance were not measured in this qualification.
+
 ## Initial split results
 
 On 8 December 2026: 36 CPU unit/consumer tests, six doctests and the runnable

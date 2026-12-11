@@ -32,4 +32,4 @@ missing_docs = "deny"
 members = ["tests/consumer"]
 default-members = ["."]
 resolver = "3"
-exclude = ["vendor/cubecl-cpu"]
+exclude = ["vendor/cubecl-cpu", "tests/native-workflow"]

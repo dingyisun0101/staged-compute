@@ -56,6 +56,8 @@ readback. Representation selection and numerical conversion remain owner policy.
 - [CPU and mixed mode](docs/GPU.md): hardware inspection, placement, coherence,
   CUDA prerequisites and automatic transfers.
 - [Domain facade example](docs/ERGONOMICS.md): an independently usable consumer.
+- [Workflow integration](docs/WORKFLOW.md): native-only and combined studies,
+  resource ownership and verified numerical data exchange.
 - [Release procedure](docs/RELEASING.md)
 - [Verification](docs/VERIFICATION.md) and [origin](docs/ORIGIN.md): current checks
   and separately retained historical evidence.

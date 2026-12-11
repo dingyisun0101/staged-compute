@@ -1,0 +1,19 @@
+[package]
+name = "native-workflow-fixture"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "Native-only application fixture for backend-independent Workflow contracts"
+license = "MIT"
+
+[dependencies]
+scientific-workflow = { git = "https://github.com/dingyisun0101/Scientific-Workflow.git", rev = "c48994b7625b752d839c3f196e19d41a08d14e04" }
+serde = { version = "1.0", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1.0"
+tempfile = "3.23"
+
+[lints.rust]
+missing_docs = "deny"

@@ -3,3 +3,4 @@
 *.pyc
 /vendor/cubecl-cpu/Cargo.lock
 /vendor/cubecl-cpu/target/
+/tests/native-workflow/target/

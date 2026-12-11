@@ -7,7 +7,7 @@ publish = false
 [features]
 default = []
 cuda = ["staged-compute/cuda", "cubecl/cuda"]
-workflow = ["dep:scientific-workflow", "dep:serde", "dep:serde_json", "dep:tempfile"]
+workflow = ["dep:scientific-workflow", "dep:serde", "dep:serde_json", "dep:tempfile", "dep:native-workflow-fixture"]
 
 [dependencies]
 cubecl-runtime = { version = "=0.11.4", default-features = false, features = ["std"] }
@@ -19,6 +19,7 @@ scientific-workflow = { git = "https://github.com/dingyisun0101/Scientific-Workf
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
 tempfile = { version = "3.23", optional = true }
+native-workflow-fixture = { path = "../native-workflow", optional = true }
 
 [lints.rust]
 missing_docs = "deny"
@@ -26,6 +27,11 @@ missing_docs = "deny"
 [[bin]]
 name = "staged-workflow"
 path = "src/bin/staged-workflow.rs"
+required-features = ["workflow"]
+
+[[test]]
+name = "coexistence"
+path = "tests/coexistence.rs"
 required-features = ["workflow"]
 
 [[test]]
