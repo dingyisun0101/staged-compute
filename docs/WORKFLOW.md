@@ -36,14 +36,24 @@ Both f32 and f64 represent every value in this case exactly.
 | Contract | Numerical owner | Admission |
 | --- | --- | --- |
 | `WorkflowPool` | Native model running in Workflow's private Rayon pool | Task-private allocation |
-| `BackendManaged` | Numerical backend, without a surrounding Workflow pool | Retained CPU and optional GPU tokens |
+| `BackendManagedNativeCpu` | Precompiled CPU backend using its existing pool | Fixed task-local CPU token |
+| `BackendManaged` | Full JIT or mixed backend, without a surrounding Workflow pool | Whole-set CPU and optional GPU tokens |
 
-Current staged CPU execution requires exclusive ownership of the entire CPU set
-visible to the process. Native and staged tasks therefore coexist in a study but
-cannot overlap while the backend grant remains alive. Mixed CPU/GPU execution
-preserves that restriction. Task concurrency settings do not override admission.
-Fine-grained simultaneous execution would require enforceable backend resource
-partitioning; it is not supplied by this integration.
+The current development APIs support native-only fixed grants through
+`CpuResources::bounded(c)`. An adapter passes its admitted `CpuAllocation(c)`,
+retains its lifetime token, and uses that context for initialization, advancement,
+observation and any ensemble envelope. `ExecutionContext::cpu_scope` reuses the
+same backend pool; member numerics nested under that grant run inline. Native-only
+tasks may overlap within study admission. Create one resource grant per admitted
+task and clone it for shared users, rather than minting an independent grant for
+each member. Neither Workflow nor an adapter creates another numerical pool.
+
+Full CubeCL JIT and mixed CPU/GPU execution still require exclusive ownership of
+the entire process-visible CPU set. Task concurrency settings do not override
+admission. The existing combined qualification below exercises that whole-set
+contract; it is not evidence for the new bounded-native Workflow integration.
+Adapters pinned to older Workflow commits require updating to a revision exposing
+`BackendManagedNativeCpu` before selecting the bounded-native contract.
 
 The staged adapter retains Workflow's opaque allocation tokens through the final
 numerical owner using `ResourceLease`. It records backend environment facts;

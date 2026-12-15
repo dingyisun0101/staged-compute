@@ -29,4 +29,9 @@ impl Cpu {
         self.client
             .get_or_init(|| cubecl_cpu::CpuRuntime::client(&self.device))
     }
+
+    #[cfg(test)]
+    pub(crate) fn is_initialized(&self) -> bool {
+        self.client.get().is_some()
+    }
 }

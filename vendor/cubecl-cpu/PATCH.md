@@ -23,9 +23,17 @@ captures and the scope body. All tickets drain before returning or propagating
 panics. A cleanup guard drains before the borrowed scope is destroyed; an
 unexpected failure of that final drain aborts rather than releasing live borrows.
 Dropping an unexecuted queue entry runs it synchronously. Nested scopes
-run inline. Outer native callers serialize, and at most capacity minus one
-workers execute native jobs while the caller participates. Compute additionally
-serializes pool use against JIT work with its existing backend arena.
+run inline. Tagged `native::scope_with_capacity` reserves disjoint lanes for
+independent native callers, with at most capacity minus one workers plus the
+participating caller. A capacity reservation queues when simultaneous callers
+would exceed the process-visible CPU set; it never holds the pool lock while
+waiting. Workers start lazily, and capacity one does not initialize the pool.
+Cloned grant serialization and native-versus-JIT/GPU admission belong to staged
+compute. Its bounded scopes share admission; full backend access takes exclusive
+admission through completion. Native work takes neither a global caller lock nor
+the raw CubeCL arena. A grant identity is propagated into every borrowed job;
+nested scopes inherit that identity and execute inline. Crossing identities is
+rejected before dispatch.
 
 Native scopes are CPU-only. Domain types, numerical algorithms and grain policy
 remain outside this dependency. The original experimental scheduler variants

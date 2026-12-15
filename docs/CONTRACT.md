@@ -27,15 +27,23 @@ Numerical state uses `HostAllocation<T>`, initialized by
 `KernelContext::allocate_host` and accessed through checked `host`/`host_mut`
 borrows. Compute supplies no mathematical operation or scalar representation.
 Resource admission remains caller-owned. This crate neither schedules experiments nor
-creates a second numerical worker pool. Current CubeCL cannot enforce task-private
-thread counts; unsupported limits must fail explicitly. Optional CUDA and mixed execution preserve these CPU ownership rules; see [GPU.md](GPU.md).
+creates a second numerical worker pool. Bounded native grants enforce caller-plus-worker capacity in its scoped-native
+extension. Raw CubeCL JIT still requires the full process-visible CPU set;
+barrier kernels may need more OS workers than CPU capacity. Optional CUDA and mixed execution preserve these CPU ownership rules; see [GPU.md](GPU.md).
 
-The application-owned Workflow bridge declares `ComputeRequirement::BackendManaged`
-and retains its opaque `CpuAllocation` in a `ResourceLease` implementation. Both
+A native-only application bridge may declare
+`ComputeRequirement::BackendManagedNativeCpu`, pass its fixed `CpuAllocation(c)`
+to `CpuResources::bounded(c)`, and retain the token in a `ResourceLease`.
+Full JIT/mixed bridges declare `ComputeRequirement::BackendManaged` and use
+`CpuResources::exclusive`. These Workflow variants describe the current development
+contract; adapters pinned to an older Workflow commit must use its available API. Both
 crates remain independent: staged-compute has no Workflow dependency; Workflow has
 no staged or CubeCL dependency. Only the integration consumer composes them.
-Workflow reserves the whole process-visible CPU capacity, invokes backend-managed
-units directly and keeps reservation reporting truthful through the last token.
+Workflow invokes either backend-managed unit directly, without a surrounding
+Workflow numerical pool. Native-only grants reserve the task's fixed capacity;
+JIT/mixed grants reserve the whole visible set. Reporting remains truthful through
+the last retained token. An ensemble can use `ExecutionContext::cpu_scope` and
+execute each member under the same grant, with nested numerical fan-out inline.
 Optional GPU admission is described in [GPU.md](GPU.md); math-owned serialization remains outside compute.
 
 A successful `prepare` validates requirements and constructs bound execution
@@ -48,15 +56,19 @@ belong to the input owner and Workflow, never to compute.
 The supported extension is trusted library code. Primitive authors must declare
 all authoritative buffers and uphold kernel bounds, representation and aliasing
 rules. The scoped unsafe launch callback cannot retain upstream clients/handles
-or submit work after returning. Callbacks must not recursively enter execution.
-A scope acquires the shared backend arena at its first backend access and holds
+or submit work after returning. Raw launch callbacks must not recursively enter execution.
+A raw CPU backend access acquires the shared backend arena and holds it
 it through checked completion/drop. While holding it, callbacks must not block
 waiting for another thread to enter that arena. Caller-only host operations
 do not acquire an unused backend arena or flush an empty device stream.
-Pooled native scopes acquire the arena through completion, without creating a
-CubeCL client or compiling a kernel. All borrowed jobs finish before return or
-panic propagation; detached jobs are unavailable. Nested native scopes run
-inline. Recursive compute execution from native bodies or workers is rejected.
+Pooled native scopes use grant admission without acquiring that arena or creating
+a CubeCL client. Bounded outer entries serialize per shared grant; independent
+grants use disjoint worker lanes concurrently. Full backend access holds exclusive
+admission through completion, excluding bounded native scopes. All borrowed jobs
+finish before return or panic propagation; detached jobs are unavailable. Nested
+native scopes run inline. A bounded native body/job may enter numerical execution
+under its own grant at effective width one. Cross-grant and full-backend recursion
+is rejected before admission locks. One-thread grants never initialize the pool.
 Scalar specialization, partitioning and grain remain primitive-owned. Native
 scope participation is bounded by the admitted process-visible CPU capacity.
 The [maintained CPU extension](https://github.com/dingyisun0101/staged-compute/blob/main/vendor/cubecl-cpu/PATCH.md) is an internal registry

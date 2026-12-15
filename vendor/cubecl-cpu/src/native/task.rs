@@ -7,10 +7,15 @@ pub(crate) struct NativeTask {
     // Field order matters: captured borrows are dropped before completion.
     work: Option<Box<dyn FnOnce() + Send + 'static>>,
     ticket: Ticket,
+    grant: usize,
 }
 impl NativeTask {
     /// The scope, not the queue, proves that borrowed jobs finish before return.
-    pub(super) unsafe fn new<'scope>(work: impl FnOnce() + Send + 'scope, ticket: Ticket) -> Self {
+    pub(super) unsafe fn new<'scope>(
+        work: impl FnOnce() + Send + 'scope,
+        ticket: Ticket,
+        grant: usize,
+    ) -> Self {
         let work: Box<dyn FnOnce() + Send + 'scope> = Box::new(work);
         // SAFETY: scope::scope waits for this ticket on every return/unwind path.
         // The ticket is released only after the closure and its captures drop.
@@ -23,12 +28,13 @@ impl NativeTask {
         Self {
             work: Some(work),
             ticket,
+            grant,
         }
     }
     /// Captures panics without killing a worker or abandoning sibling jobs.
     pub(crate) fn compute(&mut self) {
         if let Some(work) = self.work.take() {
-            let _active = Active::enter();
+            let _active = Active::enter(self.grant);
             if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
                 self.ticket
                     .0

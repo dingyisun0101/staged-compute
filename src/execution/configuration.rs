@@ -134,6 +134,19 @@ impl ExecutionContextBuilder {
             Some(resources) => resources,
             None => CpuResources::process()?,
         };
+        if self.mode == ExecutionMode::Mixed && resources.is_bounded() {
+            return Err(Error::new(
+                Phase::Resource,
+                "mixed execution requires a full-capability CPU grant",
+            ));
+        }
+        #[cfg(feature = "cpu")]
+        if self.mode == ExecutionMode::Mixed && cubecl_cpu::native::is_active() {
+            return Err(Error::new(
+                Phase::Execution,
+                "GPU runtime initialization is unavailable inside a native CPU job",
+            ));
+        }
         let mut context = ExecutionContext::cpu_with_resources(resources, self.lease)?;
         if self.mode == ExecutionMode::Cpu {
             return Ok(context);

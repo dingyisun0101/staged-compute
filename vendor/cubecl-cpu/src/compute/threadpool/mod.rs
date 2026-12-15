@@ -36,22 +36,30 @@ pub struct Threadpool {
 
 impl Threadpool {
     /// Native jobs share this pool; no compiler/client is needed to enter it.
-    pub(crate) fn native_layout(&self) -> (usize, usize) {
-        match &self.scheduler {
-            Scheduler::Dispatcher(scheduler) => scheduler.native_layout(),
-            _ => (1, 0),
+    pub(crate) fn reserve_native(&mut self, count: usize) -> Vec<usize> {
+        match &mut self.scheduler {
+            Scheduler::Dispatcher(scheduler) => scheduler.reserve_native(count),
+            _ => Vec::new(),
         }
     }
 
+    pub(crate) fn release_native(&mut self, workers: &[usize]) {
+        if let Scheduler::Dispatcher(scheduler) = &mut self.scheduler {
+            scheduler.release_native(workers);
+        }
+    }
+
+    pub(crate) fn worker_count() -> Option<usize> {
+        INSTANCE.get().map(|pool| match &pool.lock().scheduler {
+            Scheduler::Dispatcher(scheduler) => scheduler.worker_count(),
+            _ => 0,
+        })
+    }
+
     /// Queues one lifetime-scoped native job on an existing worker.
-    pub(crate) fn send_native(
-        &mut self,
-        index: usize,
-        excluded: usize,
-        mut task: crate::native::NativeTask,
-    ) {
+    pub(crate) fn send_native(&mut self, index: usize, mut task: crate::native::NativeTask) {
         match &mut self.scheduler {
-            Scheduler::Dispatcher(scheduler) => scheduler.send_native(index, excluded, task),
+            Scheduler::Dispatcher(scheduler) => scheduler.send_native(index, task),
             _ => task.compute(),
         }
     }
@@ -106,6 +114,9 @@ impl Threadpool {
         // needs as many workers as the cube has units.
         if requirements.needs_parallelism {
             self.scheduler.ensure_workers(cube_dim.num_elems() as usize);
+        } else {
+            self.scheduler
+                .ensure_workers(std::thread::available_parallelism().map_or(1, usize::from));
         }
 
         let mut i = 0;

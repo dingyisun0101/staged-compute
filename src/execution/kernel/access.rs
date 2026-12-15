@@ -86,6 +86,7 @@ impl KernelContext<'_> {
                 .collect(),
         )?;
         let target = self.target.get();
+        let client = self.client_for(target)?;
         let handles = accesses
             .iter()
             .map(|access| {
@@ -113,9 +114,8 @@ impl KernelContext<'_> {
         {
             self.written(access.buffer, target, access.range.clone());
         }
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            launch(self.client_for(target)?, &handles)
-        }));
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| launch(client, &handles)));
         match result {
             Ok(Ok(())) => Ok(()),
             failed => {

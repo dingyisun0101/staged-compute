@@ -21,6 +21,7 @@ pub struct DispatcherScheduler {
     tx: Vec<mpsc::Sender<QueuedTask>>,
     lens: Vec<Arc<CachePadded<AtomicUsize>>>,
     native_capacity: usize,
+    native_leased: Vec<bool>,
 }
 
 impl Default for DispatcherScheduler {
@@ -36,17 +37,13 @@ impl DispatcherScheduler {
             .map_or(1, usize::from)
             .min(cores.len())
             .max(1);
-        let mut scheduler = Self {
+        Self {
             cores,
             tx: Vec::new(),
             lens: Vec::new(),
             native_capacity,
-        };
-        // Start with one worker per active core; the pool grows on demand when a
-        // parallel cube needs more units than we currently have workers.
-        let cores = scheduler.cores.len();
-        scheduler.ensure_workers(cores);
-        scheduler
+            native_leased: vec![false; native_capacity],
+        }
     }
 
     /// Spawns workers until at least `n` exist. Overflow workers past the core
@@ -86,26 +83,48 @@ impl DispatcherScheduler {
         self.enqueue(target, QueuedTask::Jit(task));
     }
 
-    /// Reserve one of the original workers for caller participation. On Linux
-    /// avoid the logical CPU currently running the caller when it is known.
-    pub(crate) fn native_layout(&self) -> (usize, usize) {
+    /// Reserves distinct lanes; participant admission guarantees enough remain.
+    /// Avoid the caller's current logical CPU when choosing otherwise-free lanes.
+    pub(crate) fn reserve_native(&mut self, count: usize) -> Vec<usize> {
         let excluded = crate::compute::affinity::current_cpu()
             .and_then(|cpu| self.cores.iter().position(|candidate| *candidate == cpu))
             .filter(|index| *index < self.native_capacity)
             .unwrap_or(self.native_capacity - 1);
-        (self.native_capacity, excluded)
+        let workers: Vec<_> = (0..self.native_capacity)
+            .filter(|index| *index != excluded)
+            .chain(std::iter::once(excluded))
+            .filter(|index| !self.native_leased[*index])
+            .take(count)
+            .collect();
+        assert_eq!(
+            workers.len(),
+            count,
+            "native participant admission lost worker capacity"
+        );
+        if let Some(last) = workers.iter().max() {
+            self.ensure_workers(last + 1);
+        }
+        for worker in &workers {
+            self.native_leased[*worker] = true;
+        }
+        workers
+    }
+
+    pub(crate) fn release_native(&mut self, workers: &[usize]) {
+        for worker in workers {
+            debug_assert!(self.native_leased[*worker]);
+            self.native_leased[*worker] = false;
+        }
+    }
+
+    pub(crate) fn worker_count(&self) -> usize {
+        self.tx.len()
     }
 
     /// Independent borrowed jobs need neither stream counters nor a load scan.
-    pub(crate) fn send_native(
-        &mut self,
-        index: usize,
-        excluded: usize,
-        task: crate::native::NativeTask,
-    ) {
-        let target = index + usize::from(index >= excluded);
-        debug_assert!(target < self.native_capacity);
-        self.enqueue(target, QueuedTask::Native(task));
+    pub(crate) fn send_native(&mut self, index: usize, task: crate::native::NativeTask) {
+        debug_assert!(self.native_leased[index]);
+        self.enqueue(index, QueuedTask::Native(task));
     }
 
     /// Count before publishing: a fast worker must never decrement from zero.

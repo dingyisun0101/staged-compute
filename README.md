@@ -64,7 +64,14 @@ readback. Representation selection and numerical conversion remain owner policy.
 - [staged-math](https://github.com/dingyisun0101/staged-math): mathematical objects
   and operations built on this execution layer.
 
-CPU execution requires exclusive admission of the whole CPU set visible to the
+Native-only tasks can instead use `CpuResources::bounded(c)` with a retained
+admission lease. `ExecutionContext::cpu_scope` runs borrowed ensemble work in the
+same CPU pool; same-grant nested numerical work runs inline, and a one-thread
+grant starts no workers. Clones share a grant; independent grants may overlap.
+Bounded grants reject CubeCL JIT/raw buffers and GPU execution. See
+[native CPU ownership](docs/CPU-NATIVE-POOL.md).
+
+CubeCL JIT and mixed execution require exclusive admission of the whole CPU set visible to the
 process. Optional budgets charge managed payloads; they are not hard process-RAM
 limits. Scientific Workflow can supply admission through an application-owned
 adapter, without a production dependency in either direction.

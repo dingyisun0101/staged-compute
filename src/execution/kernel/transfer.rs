@@ -152,6 +152,13 @@ impl KernelContext<'_> {
 
     #[cfg(feature = "cpu")]
     pub(crate) fn client_for(&self, target: ExecutionTarget) -> Result<&cubecl::client::Client> {
+        if self.context.resources().is_bounded() {
+            return Err(Error::new(
+                Phase::Resource,
+                "bounded CPU grants do not admit CubeCL JIT, raw buffers or GPU execution",
+            ));
+        }
+        self.require_backend();
         match target {
             ExecutionTarget::Cpu => {
                 self.require_arena();

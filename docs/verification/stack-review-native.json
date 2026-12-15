@@ -1,0 +1,300 @@
+{
+  "base_commit": "efd937d57844996ef38c031a23240600c679d10a",
+  "baseline_producers_executed": false,
+  "checked_at": "2026-12-15T06:10:16.790265+00:00",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "limited_jobs": [
+    {
+      "allowed_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "staged-compute",
+        "--features",
+        "cpu",
+        "--doc"
+      ],
+      "cpu_equivalents": 9,
+      "exit_code": 0,
+      "memory_limit_bytes": 8589934592,
+      "physical_memory_bytes": 32881111040,
+      "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+      "resource_fraction": 0.3,
+      "usage": {
+        "cpu.stat": "usage_usec 2025036\nuser_usec 1524253\nsystem_usec 500783\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 15\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.peak": "624623616"
+      },
+      "verified": {
+        "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261215T060556748004Z.scope",
+        "cpu.max": [
+          900000,
+          100000
+        ],
+        "memory.max": 8589934592
+      },
+      "visible_cpu_count": 32
+    },
+    {
+      "allowed_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "command": [
+        "python3",
+        "-c",
+        "import subprocess; commands = [[\"cargo\", \"test\", \"--locked\", \"-p\", \"staged-consumer\", \"bounded_native\", \"--\", \"--test-threads=1\"], [\"cargo\", \"check\", \"--locked\", \"-p\", \"staged-compute\", \"--no-default-features\"], [\"cargo\", \"clippy\", \"--locked\", \"-p\", \"staged-compute\", \"-p\", \"staged-consumer\", \"--features\", \"cpu\", \"--lib\", \"--tests\", \"--\", \"-D\", \"warnings\"]]; [subprocess.run(command, check=True) for command in commands]"
+      ],
+      "cpu_equivalents": 9,
+      "exit_code": 0,
+      "memory_limit_bytes": 8589934592,
+      "physical_memory_bytes": 32881111040,
+      "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+      "resource_fraction": 0.3,
+      "usage": {
+        "cpu.stat": "usage_usec 24818108\nuser_usec 22674458\nsystem_usec 2143650\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 251\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.peak": "1429225472"
+      },
+      "verified": {
+        "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261215T060704231170Z.scope",
+        "cpu.max": [
+          900000,
+          100000
+        ],
+        "memory.max": 8589934592
+      },
+      "visible_cpu_count": 32
+    },
+    {
+      "allowed_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "command": [
+        "python3",
+        "-c",
+        "import subprocess; commands = [[\"cargo\", \"test\", \"--locked\", \"-p\", \"staged-consumer\", \"resources::\", \"--\", \"--test-threads=1\"], [\"cargo\", \"test\", \"--locked\", \"-p\", \"staged-compute\", \"--features\", \"cpu\", \"--lib\", \"bounded_native\", \"--\", \"--test-threads=1\"], [\"cargo\", \"check\", \"--locked\", \"-p\", \"staged-compute\", \"--no-default-features\"]]; [subprocess.run(command, check=True) for command in commands]"
+      ],
+      "cpu_equivalents": 9,
+      "exit_code": 0,
+      "memory_limit_bytes": 8589934592,
+      "physical_memory_bytes": 32881111040,
+      "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+      "resource_fraction": 0.3,
+      "usage": {
+        "cpu.stat": "usage_usec 3289321\nuser_usec 2615774\nsystem_usec 673546\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 26\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.peak": "802230272"
+      },
+      "verified": {
+        "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261215T060634169501Z.scope",
+        "cpu.max": [
+          900000,
+          100000
+        ],
+        "memory.max": 8589934592
+      },
+      "visible_cpu_count": 32
+    },
+    {
+      "allowed_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "staged-consumer",
+        "bounded_native",
+        "--",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "cpu_equivalents": 9,
+      "exit_code": 0,
+      "memory_limit_bytes": 8589934592,
+      "physical_memory_bytes": 32881111040,
+      "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+      "resource_fraction": 0.3,
+      "usage": {
+        "cpu.stat": "usage_usec 46259532\nuser_usec 42851377\nsystem_usec 3408155\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 464\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.peak": "1573109760"
+      },
+      "verified": {
+        "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261215T060311155997Z.scope",
+        "cpu.max": [
+          900000,
+          100000
+        ],
+        "memory.max": 8589934592
+      },
+      "visible_cpu_count": 32
+    },
+    {
+      "allowed_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "staged-consumer",
+        "resources::",
+        "--",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "cpu_equivalents": 9,
+      "exit_code": 0,
+      "memory_limit_bytes": 8589934592,
+      "physical_memory_bytes": 32881111040,
+      "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+      "resource_fraction": 0.3,
+      "usage": {
+        "cpu.stat": "usage_usec 2171313\nuser_usec 1761479\nsystem_usec 409834\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 20\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.peak": "680247296"
+      },
+      "verified": {
+        "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261215T060502088117Z.scope",
+        "cpu.max": [
+          900000,
+          100000
+        ],
+        "memory.max": 8589934592
+      },
+      "visible_cpu_count": 32
+    },
+    {
+      "allowed_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "staged-compute",
+        "--features",
+        "cpu",
+        "--lib",
+        "bounded_native",
+        "--",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "cpu_equivalents": 9,
+      "exit_code": 0,
+      "memory_limit_bytes": 8589934592,
+      "physical_memory_bytes": 32881111040,
+      "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+      "resource_fraction": 0.3,
+      "usage": {
+        "cpu.stat": "usage_usec 1758242\nuser_usec 1414585\nsystem_usec 343656\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 14\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.peak": "653398016"
+      },
+      "verified": {
+        "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261215T060442263635Z.scope",
+        "cpu.max": [
+          900000,
+          100000
+        ],
+        "memory.max": 8589934592
+      },
+      "visible_cpu_count": 32
+    }
+  ],
+  "new_performance_measurements": false,
+  "publication_performed": false,
+  "repository": "staged-compute",
+  "review_findings_addressed_in_this_owner": [
+    1
+  ],
+  "scientific_formulas_changed": false,
+  "source_sha256": {
+    "README.md": "44179a6a1277ef0b9167dff79397cc3953db42e3ed1bf156aaf1be546cb323ca",
+    "docs/CONTRACT.md": "49d120c12e886cf5d158570783bce53fd43193fa6af98c6a3553185c485b508f",
+    "docs/CPU-NATIVE-POOL.md": "6117a55878bd153d42b2e0b17ab32247d4732dd782d34be7f0ad428c45a5a5c8",
+    "docs/WORKFLOW.md": "0548187eb42cdb897b9021f13d978b872d750873bc934e66af6373e6111727b8",
+    "src/backend/cpu.rs": "da3acf5062756842f3a0320ca20bcd1ef7a55b7bd1328c4c2ef923d54b8a180f",
+    "src/execution/configuration.rs": "23696b6b125f3a9fc62efc191007dbfd78f66f0993a3151f5282a4b070e17b25",
+    "src/execution/context.rs": "0bac381193e8e8bc897e80ed71134828973750820c90c555ff7d92679db2dd0d",
+    "src/execution/docs/contract.md": "3ba9bf539608f783fac1af5994e16935821fea34f4630554b19e362727a3667b",
+    "src/execution/kernel/access.rs": "4fcef8d4392b50e7ad893e84fed27fb0a6f76d4ffdefb9ba9c30a1f49113a919",
+    "src/execution/kernel/host.rs": "d7c55da635274cea181cd401a28836a130d65932e992eea397e045426b0d4163",
+    "src/execution/kernel/scope.rs": "cf2341e1d21d46a94ebc039f81fbd80a83af60226cd14d21b74cc70e335863bf",
+    "src/execution/kernel/transfer.rs": "08f296c52b57bde0a6dae85a32efc1b563fa418314d6c9828eaebcd0df5d7cb4",
+    "src/execution/tests.rs": "690d5f990535fcbd3a299ac2f400a94b8593742053b0271327a125082a7686be",
+    "src/resource/cpu.rs": "6d0c58f976c17ceccbeaf1df8c6a6d4b2835d1aac4321bddbb8699a717bf221a",
+    "src/resource/docs/contract.md": "a711af2d6e1f1ae81678bb7dd3086249b036c954b0ff68d2258bd2416a894db9",
+    "tests/consumer/src/resources.rs": "6c261b92187bdb1636ffa37096a8da2eb24a35df054b65032bb37caf787f8345",
+    "tests/consumer/src/resources/native_grants.rs": "e7cac785ebc5e3b0f83c0c83eb13d478454fb9681caaf27b93d1a9d35f2fd68c",
+    "vendor/cubecl-cpu/PATCH.md": "96f2e4a3f094887141eb8319b68ddbc518da07a131080d7fab42d39e81f3ea38",
+    "vendor/cubecl-cpu/src/compute/threadpool/mod.rs": "202605209ef51382edfdcdda390031b0acaf37596493ec57966d660fe60484d5",
+    "vendor/cubecl-cpu/src/compute/threadpool/scheduler/dispatcher.rs": "f60eeed9016323bde9bfc17fc7bb57a9e980750a5417885da75e1b2926d28315",
+    "vendor/cubecl-cpu/src/native.rs": "44a32a73b591becbad73c53c962e33c8aef3a9a215177b44b497fe55444cec8e",
+    "vendor/cubecl-cpu/src/native/scope.rs": "896d5e41cefbd1a5e32875b9bf70a81aefa003071d6e82db848d20bd91a6f9fc",
+    "vendor/cubecl-cpu/src/native/task.rs": "b9db65f7a04464d8e75fd8173cc52de9f1d38c7bad9c89fe51281626e3ed8cb0"
+  },
+  "status": "Focused implementation and unit qualification passed; cross-stack integration remains a separate pending gate.",
+  "test_counts": {
+    "doctests": 7,
+    "pre_runtime_rejection": 1,
+    "resource_regressions": 16
+  }
+}

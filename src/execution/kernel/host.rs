@@ -5,8 +5,8 @@ impl KernelContext<'_> {
     /// Runs borrowed, precompiled Rust jobs in CubeCL's existing CPU pool.
     ///
     /// Jobs finish before this method returns, including during unwinding.
-    /// Nested native scopes execute inline. Pool use holds the backend arena
-    /// through completion; caller-only `host`/`host_mut` need no arena lock.
+    /// Nested native scopes execute inline. Native work uses grant admission,
+    /// without acquiring the raw CubeCL arena or initializing a JIT client.
     /// Numerical partitioning, grain and scalar specialization belong to the
     /// operation author. Panics propagate to the enclosing checked operation.
     ///
@@ -25,16 +25,20 @@ impl KernelContext<'_> {
     where
         F: for<'scope> FnOnce(&'scope crate::CpuScope<'scope, 'env>) -> R,
     {
-        self.require_arena();
-        cubecl_cpu::native::scope(|scope| {
-            if scope.capacity() > self.context.resources().capacity() {
-                return Err(Error::new(
-                    Phase::Resource,
-                    "CPU pool exceeds the admitted allocation",
-                ));
-            }
-            Ok(operation(scope))
-        })
+        self.require_backend();
+        cubecl_cpu::native::scope_with_capacity(
+            self.context.resources().capacity(),
+            self.context.resources().identity(),
+            |scope| {
+                if scope.capacity() > self.context.resources().capacity() {
+                    return Err(Error::new(
+                        Phase::Resource,
+                        "CPU pool exceeds the admitted allocation",
+                    ));
+                }
+                Ok(operation(scope))
+            },
+        )
     }
 
     /// Reserves native CPU payload before running its deferred initializer.

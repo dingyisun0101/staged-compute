@@ -31,6 +31,9 @@ pub struct KernelContext<'a> {
     /// Acquired at first backend access and retained through completion/drop.
     #[cfg(feature = "cpu")]
     pub(super) arena: RefCell<Option<MutexGuard<'static, ()>>>,
+    /// Full-backend access excludes bounded native entries through completion.
+    #[cfg(feature = "cpu")]
+    backend: RefCell<Option<std::sync::RwLockWriteGuard<'static, ()>>>,
 }
 
 impl<'a> KernelContext<'a> {
@@ -63,6 +66,8 @@ impl<'a> KernelContext<'a> {
             launched: Cell::new(0),
             #[cfg(feature = "cpu")]
             arena: RefCell::new(None),
+            #[cfg(feature = "cpu")]
+            backend: RefCell::new(None),
         };
         for buffer in scope.pending.borrow().iter() {
             scope.validate(buffer)?;
@@ -80,6 +85,18 @@ impl<'a> KernelContext<'a> {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
             );
+        }
+    }
+
+    /// Native bounded scopes already hold shared admission at their outer entry.
+    /// Full contexts acquire once before touching native workers, JIT or GPU.
+    #[cfg(feature = "cpu")]
+    pub(super) fn require_backend(&self) {
+        if !self.context.resources().is_bounded() {
+            let mut backend = self.backend.borrow_mut();
+            if backend.is_none() {
+                *backend = Some(ExecutionContext::exclusive_backend());
+            }
         }
     }
 
@@ -218,6 +235,7 @@ impl<'a> KernelContext<'a> {
             .borrow_mut()
             .extend(inputs.iter().chain(outputs).map(|buffer| (*buffer).clone()));
         let target = self.target.get();
+        let client = self.client_for(target)?;
         let input_handles = inputs
             .iter()
             .map(|buffer| self.acquire(buffer, target, true))
@@ -244,7 +262,7 @@ impl<'a> KernelContext<'a> {
             self.written(buffer, target, 0..buffer.byte_len());
         }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            launch(self.client_for(target)?, &input_handles, &output_handles)
+            launch(client, &input_handles, &output_handles)
         }));
         match result {
             Ok(Ok(())) => Ok(()),

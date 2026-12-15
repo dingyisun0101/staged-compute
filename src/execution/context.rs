@@ -5,35 +5,55 @@ use std::cell::Cell;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, atomic::Ordering};
 
+/// Bounded native scopes share the pool; full JIT/GPU contexts own it exclusively.
+/// Hold through checked completion so asynchronous JIT work cannot outlive admission.
+static BACKEND_ADMISSION: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 thread_local! {
     /// Prevents same-thread recursion from deadlocking the non-reentrant CPU arena.
     static IN_SCOPE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Restores scope-entry state on every return and unwind path.
-struct ScopeEntry;
+struct ScopeEntry {
+    previous: bool,
+    nested: bool,
+}
 impl ScopeEntry {
-    /// Rejects nested execution; nested work must be composed into the definition.
-    fn enter() -> Result<Self> {
+    /// A bounded grant may reenter from its native envelope, at effective width one.
+    fn enter(context: &ExecutionContext) -> Result<Self> {
+        #[cfg(not(feature = "cpu"))]
+        let _ = context;
         #[cfg(feature = "cpu")]
-        if cubecl_cpu::native::is_active() {
+        if let Some(grant) = cubecl_cpu::native::active_grant() {
+            if context.resources().is_bounded() && grant == context.resources().identity() {
+                return Ok(Self {
+                    previous: IN_SCOPE.with(|active| active.replace(true)),
+                    nested: true,
+                });
+            }
             return Err(Error::new(
                 Phase::Execution,
-                "recursive compute execution from a native CPU scope; compose work within its scope",
+                "native CPU jobs may enter only their own bounded grant; cross-grant and full-backend recursion are unavailable",
             ));
         }
-        if IN_SCOPE.with(|active| active.replace(true)) {
+        let previous = IN_SCOPE.with(Cell::get);
+        if previous {
             return Err(Error::new(
                 Phase::Execution,
                 "nested execution scope; compose definitions instead",
             ));
         }
-        Ok(Self)
+        IN_SCOPE.with(|active| active.set(true));
+        Ok(Self {
+            previous,
+            nested: false,
+        })
     }
 }
 impl Drop for ScopeEntry {
     fn drop(&mut self) {
-        IN_SCOPE.with(|active| active.set(false));
+        IN_SCOPE.with(|active| active.set(self.previous));
     }
 }
 
@@ -81,15 +101,15 @@ impl ExecutionContext {
         Self::cpu_with_resources(CpuResources::process()?, None)
     }
 
-    /// Creates a context from a caller's exclusive CPU allocation and lifetime guard.
+    /// Creates a context from a caller's CPU allocation and lifetime guard.
     ///
-    /// Partial allocations are rejected rather than pretending Rayon can constrain
-    /// CubeCL workers. The optional lease is retained by plans and live instances.
+    /// Bounded grants support native CPU work; full grants also support CubeCL JIT.
+    /// The optional lease is retained by plans, live instances and allocations.
     pub fn cpu_with_resources(
         resources: CpuResources,
         lease: Option<Arc<dyn ResourceLease>>,
     ) -> Result<Self> {
-        CpuResources::exclusive(resources.capacity())?;
+        resources.validate()?;
         #[cfg(feature = "cpu")]
         {
             let memory = Arc::new(Memory {
@@ -130,6 +150,39 @@ impl ExecutionContext {
         &self.inner.resources
     }
 
+    /// Runs an admitted native CPU envelope using the existing shared worker pool.
+    ///
+    /// Jobs may borrow their inputs and all jobs drain before return or failure.
+    /// A one-thread grant runs entirely on the caller without starting workers.
+    /// Within a bounded envelope, numerical execution using this same grant is
+    /// allowed and its nested native scopes run inline at width one. Entering a
+    /// different grant or a full JIT/GPU context from a job is rejected.
+    ///
+    /// ```
+    /// use staged_compute::{CpuResources, ExecutionContext};
+    /// let context = ExecutionContext::cpu_with_resources(CpuResources::bounded(1)?, None)?;
+    /// let mut results = [0_u32; 4];
+    /// context.cpu_scope(|jobs| {
+    ///     for result in &mut results {
+    ///         jobs.spawn(|| *result = 4);
+    ///     }
+    /// })?;
+    /// assert_eq!(results, [4; 4]);
+    /// # Ok::<(), staged_compute::Error>(())
+    /// ```
+    #[cfg(feature = "cpu")]
+    pub fn cpu_scope<'env, F, R>(&self, operation: F) -> Result<R>
+    where
+        F: for<'scope> FnOnce(&'scope crate::CpuScope<'scope, 'env>) -> R,
+    {
+        self.scope_on(
+            crate::ExecutionTarget::Cpu,
+            Phase::Execution,
+            Vec::new(),
+            |kernel| kernel.cpu_scope(operation),
+        )
+    }
+
     /// CPU controller choice depends only on this immutable environment. Derived
     /// values borrow this report instead of allocating the same diagnostic string.
     pub(super) fn cpu_placement_report(&self) -> &crate::PlacementReport {
@@ -157,6 +210,15 @@ impl ExecutionContext {
         Arc::as_ptr(&self.inner.memory) as usize
     }
 
+    /// Full backends acquire exclusivity lazily; independent host-only scopes
+    /// retain their existing ability to overlap without touching the pool.
+    #[cfg(feature = "cpu")]
+    pub(crate) fn exclusive_backend() -> std::sync::RwLockWriteGuard<'static, ()> {
+        BACKEND_ADMISSION
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Runs one bounded backend scope and drains pending work even after failure.
     ///
     /// All incoming and newly allocated buffers remain alive through checked
@@ -179,7 +241,24 @@ impl ExecutionContext {
         incoming: Vec<Buffer>,
         operation: impl FnOnce(&KernelContext<'_>) -> Result<T>,
     ) -> Result<T> {
-        let _entry = ScopeEntry::enter()?;
+        let entry = ScopeEntry::enter(self)?;
+        if self.resources().is_bounded()
+            && (target != crate::ExecutionTarget::Cpu || !incoming.is_empty())
+        {
+            return Err(Error::new(
+                Phase::Resource,
+                "bounded CPU grants admit native CPU values only",
+            ));
+        }
+        let _grant =
+            (!entry.nested && self.resources().is_bounded()).then(|| self.resources().enter());
+        // Never upgrade or reacquire admission in a nested native job. Its outer
+        // scope owns the grant and cannot release it until every job has drained.
+        let _native = (!entry.nested && self.resources().is_bounded()).then(|| {
+            BACKEND_ADMISSION
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        });
         #[cfg(feature = "cuda")]
         let _execution = self.inner.gpu.as_ref().map(|_| {
             self.inner
@@ -213,7 +292,11 @@ impl ExecutionContext {
         };
         #[cfg(feature = "cpu")]
         {
-            self.inner.cpu.stream.enter(run)
+            if self.resources().is_bounded() {
+                run()
+            } else {
+                self.inner.cpu.stream.enter(run)
+            }
         }
         #[cfg(not(feature = "cpu"))]
         {

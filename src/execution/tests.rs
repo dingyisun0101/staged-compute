@@ -1,6 +1,60 @@
 //! Hardware qualification is explicit; ordinary CPU builds do not require a GPU.
 use crate::*;
 
+/// Unsupported bounded backend requests fail before constructing a runtime client.
+#[cfg(feature = "cpu")]
+#[test]
+fn bounded_native_rejects_jit_gpu_and_invalid_capacity_before_initialization() {
+    let visible = std::thread::available_parallelism().unwrap().get();
+    assert!(CpuResources::bounded(0).is_err());
+    assert!(CpuResources::bounded(visible + 1).is_err());
+    assert!(
+        ExecutionContext::builder()
+            .cpu_resources(CpuResources::bounded(1).unwrap())
+            .mode(ExecutionMode::Mixed)
+            .build()
+            .is_err()
+    );
+    let context =
+        ExecutionContext::cpu_with_resources(CpuResources::bounded(1).unwrap(), None).unwrap();
+    assert!(!context.inner.cpu.is_initialized());
+    context
+        .scope_on(
+            ExecutionTarget::Cpu,
+            Phase::Execution,
+            Vec::new(),
+            |kernel| {
+                assert_eq!(kernel.allocate(4).err().unwrap().phase(), Phase::Resource);
+                assert_eq!(
+                    kernel.upload(&[1, 2]).err().unwrap().phase(),
+                    Phase::Resource
+                );
+                assert_eq!(
+                    kernel
+                        .on_target(ExecutionTarget::Gpu, |_| Ok(()))
+                        .err()
+                        .unwrap()
+                        .phase(),
+                    Phase::Resource
+                );
+                // SAFETY: the callback must never be reached, and declares no accesses.
+                assert!(
+                    unsafe { kernel.launch(&[], &[], |_, _, _| panic!("JIT callback reached")) }
+                        .is_err()
+                );
+                // SAFETY: the callback must never be reached, and declares no accesses.
+                assert!(
+                    unsafe { kernel.launch_access(&[], |_, _| panic!("JIT callback reached")) }
+                        .is_err()
+                );
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert!(!context.inner.cpu.is_initialized());
+    assert_eq!(context.resident_bytes(), 0);
+}
+
 /// A primitive that violates immutable metadata permanently invalidates its owner.
 #[cfg(feature = "cpu")]
 #[test]
