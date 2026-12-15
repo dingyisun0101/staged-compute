@@ -48,7 +48,7 @@ impl<T: Value> Instance<T> {
         self.context.scope_on(
             target,
             Phase::Observation,
-            self.value.buffers(),
+            observation.input_buffers(&self.value)?,
             |context| observation.observe(context, &self.value),
         )
     }

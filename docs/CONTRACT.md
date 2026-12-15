@@ -98,3 +98,13 @@ whole-value `observe()` remains an explicit snapshot operation. Failed retained
 state rejects both routes. Mathematical owners expose meaningful model nouns and
 typed `observe(measurement)` calls; scientific clocks and representation defaults
 remain outside compute. See [the grammar](ERGONOMICS.md).
+
+`Observation::input_buffers(value)` enumerates existing input buffer descriptors
+before the checked scope starts. Its conservative default returns all of the
+value's authoritative buffers. A selected measurement can instead return every
+buffer it may access, including cached derived inputs, so unrelated buffers are
+neither enumerated nor synchronized. Enumeration is metadata-only: descriptor
+allocation is allowed, numerical initialization and backend work are not. An
+enumeration error propagates before the observation callback runs. Native host
+allocations have no opaque buffer descriptors; buffers created inside the
+callback remain covered by normal scoped retention and completion.

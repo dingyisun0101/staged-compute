@@ -1,4 +1,4 @@
-use crate::{KernelContext, Result, Value};
+use crate::{Buffer, KernelContext, Result, Value};
 
 /// Placement supported by one measurement implementation.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -23,6 +23,23 @@ pub trait Observation<T: Value> {
     /// Declares portability; arbitrary host observations remain CPU-only by default.
     fn execution(&self) -> ObservationExecution {
         ObservationExecution::Cpu
+    }
+
+    /// Enumerates existing resident buffers this measurement may access.
+    ///
+    /// This metadata-only step runs before entering the checked resource scope.
+    /// It may allocate the returned descriptors, but must not initialize numerical
+    /// payloads or perform backend work. Include every existing input buffer that
+    /// [`Self::observe`] may access, including derived inputs retained by the
+    /// measurement; buffers created inside that callback are retained automatically.
+    /// Native host allocations do not have opaque buffer descriptors.
+    ///
+    /// The conservative default includes the complete value, preserving existing
+    /// implementations. Owners of selected measurements can override it to avoid
+    /// enumerating and synchronizing unrelated buffers. An error is returned
+    /// unchanged without executing the measurement callback.
+    fn input_buffers(&self, value: &T) -> Result<Vec<Buffer>> {
+        Ok(value.buffers())
     }
 
     /// Evaluates the measurement inside the value's checked resource scope.

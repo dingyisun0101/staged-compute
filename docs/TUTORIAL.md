@@ -65,6 +65,12 @@ and completed-step metadata. Failed mutation poisons the instance; no rollback
 or automatic CPU replay is promised. Independent launches remain unaffected.
 `Observation<Value>` implements a typed, read-only selected measurement. Whole
 `observe()` returns an independent host snapshot, never a mutable alias.
+Its default `input_buffers(value)` conservatively enumerates all resident buffers.
+Override this metadata-only method for a selected measurement to list just every
+existing buffer it may access, including cached derived inputs; this avoids
+synchronizing unrelated state. Return an error if enumeration fails: compute
+propagates it before calling `observe`. Native host allocations need no opaque
+buffer descriptors. New callback allocations retain normal scoped completion.
 
 The [retained fixture](../tests/consumer/src/retained.rs) covers completion,
 failure and restoration. `PreparedState::restore(input, completed_steps)` restores

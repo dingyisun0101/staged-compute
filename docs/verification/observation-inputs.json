@@ -1,0 +1,54 @@
+{
+  "scope": "Optional metadata-only input-buffer selection for observations; conservative default preserves existing implementations",
+  "base_revision": "15f18fbe582b9f50b23267e4ea5d849d74cc0d0d",
+  "checks": {
+    "consumer_regressions_passed": 3,
+    "strict_target_clippy": true,
+    "runtime_free_library": true,
+    "warnings_denied_cpu_rustdoc": true
+  },
+  "resources": {
+    "policy": "one active task job; verified physical CPU/RAM ceiling; record actual mixed placement",
+    "resource_fraction": 0.3,
+    "command": [
+      "bash",
+      "/tmp/compute-observation-inputs/checks.sh"
+    ],
+    "visible_cpu_count": 32,
+    "physical_memory_bytes": 32881111040,
+    "allowed_cpus": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "cpu_equivalents": 9,
+    "memory_limit_bytes": 8589934592,
+    "verified": {
+      "cpu.max": [
+        900000,
+        100000
+      ],
+      "memory.max": 8589934592,
+      "cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/staged-verification-20261215T071356369905Z.scope"
+    },
+    "exit_code": 0,
+    "usage": {
+      "cpu.stat": "usage_usec 4179896\nuser_usec 2918079\nsystem_usec 1261817\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 62\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.peak": "1135652864",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0"
+    }
+  },
+  "log_sha256": "d708da14a0bbd6cbeb4886f219d60cc82535b8b0f01cf80e64fce356bd66a219",
+  "sources_sha256": {
+    "src/execution/observation.rs": "824db82b160cd5830437360b63822f3defef4875338ab0727e68c73c0c3c54ba",
+    "src/execution/instance.rs": "1e4a7693a6c0f9e62a270170d2676c441f05efa83769d93e2a84a3117ace4af6",
+    "tests/consumer/tests/observation_inputs.rs": "43cab070387c9b09b3fc665bf3197f6774aa66b57a6780b7795f6a08b3724696"
+  },
+  "limit": "Focused native hook tests; mathematical selected GPU observations are qualified by the downstream mathematical owner."
+}
