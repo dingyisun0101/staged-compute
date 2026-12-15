@@ -51,3 +51,12 @@ needed. CubeCL's umbrella `cpu` feature is deliberately disabled; execution uses
 The CubeCL facade continues to supply shared kernel APIs and optional CUDA.
 Definition-only builds activate none of these CPU dependencies. This extension
 is not represented as an API supplied by the published upstream package.
+
+## Qualified LLVM bridge
+
+The CPU backend pins its existing transitive `llvm-sys` bridge to 231.0.3.
+`pliron-llvm` 0.19 imports target-initialization wrappers absent from 231.0.6;
+a fresh consumer previously failed before compiling the application. The pin
+keeps the already qualified bridge and adds no provider, runtime or worker pool.
+The complete physics/Workflow consumer is the fresh-root regression.
+

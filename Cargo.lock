@@ -4330,6 +4330,7 @@ dependencies = [
  "cubecl-std",
  "derive-new",
  "libc",
+ "llvm-sys",
  "log",
  "pliron",
  "spin",

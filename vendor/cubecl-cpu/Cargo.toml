@@ -112,6 +112,14 @@ default-features = false
 version = "^0.4.22"
 default-features = false
 
+# pliron-llvm 0.19 imports the target-initialization wrappers from this bridge.
+# llvm-sys 231.0.6 removed those names; keep the qualified bridge for fresh roots.
+# This is a version constraint on an existing transitive dependency, not a new
+# numerical provider or LLVM runtime.
+[dependencies.llvm-sys]
+version = "=231.0.3"
+default-features = false
+
 [dependencies.pliron]
 version = "0.19"
 features = ["std"]
