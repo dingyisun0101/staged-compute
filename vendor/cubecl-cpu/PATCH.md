@@ -59,4 +59,3 @@ The CPU backend pins its existing transitive `llvm-sys` bridge to 231.0.3.
 a fresh consumer previously failed before compiling the application. The pin
 keeps the already qualified bridge and adds no provider, runtime or worker pool.
 The complete physics/Workflow consumer is the fresh-root regression.
-
