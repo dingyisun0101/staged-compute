@@ -18,7 +18,7 @@ application's Cargo.lock:
 
 ```toml
 [dependencies]
-staged-compute = { version = "0.1.0", features = ["cpu"] }
+staged-compute = { version = "0.2.0", features = ["cpu"] }
 ```
 
 The default build is definition-only and brings no device runtime. `cpu` enables

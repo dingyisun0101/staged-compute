@@ -8,7 +8,7 @@ description = "Native-only application fixture for backend-independent Workflow 
 license = "MIT"
 
 [dependencies]
-scientific-workflow = { git = "https://github.com/dingyisun0101/Scientific-Workflow.git", rev = "c48994b7625b752d839c3f196e19d41a08d14e04" }
+scientific-workflow = { version = "=0.19.0" }
 serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]
