@@ -234,9 +234,7 @@ fn cache_tracks_the_program_and_grant_and_never_publishes_failed_trials() -> Res
         ctx.prepare_alternatives(Automatic, [(1, &a.program), (2, other)], |_, _| None)
     };
     let failing = sample("a")?;
-    let bad = Fixture::new("a").input(&failing.field, || -> Result<[u32; 1]> {
-        Err(Error::Kernel("fixture"))
-    });
+    let bad = Fixture::new("a").bind(|_| Err(Error::Kernel("fixture")));
     let broken = failing.program.with_fixture(
         bad.observe_field(&failing.field)
             .observe_field(&failing.field),

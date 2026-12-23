@@ -36,7 +36,7 @@ Use the winner's typed declaration handles for binding and observation. The plan
 
 When at least two plans survive requirements and feasible preferences and any of them lacks a comparable estimate, measure **all remaining contenders** on a common basis. This avoids ranking one supplied projection against a different timing protocol. Complete projections win without trials. A unique feasible winner needs no estimate. An excluded plan never runs a trial.
 
-The operation owner attaches a lazy [fixture](../src/calibration.rs) to each alternative. Use a separate representative data set, including a private seed and any stochastic state. Fixtures must agree on the workload revision and number of observations per batch. The owner must ensure equivalent work and observation semantics. The library cannot establish equivalence from field sizes or function labels. Only use self-contained kernels and generators without external effects.
+The operation owner attaches a lazy [fixture](../src/calibration.rs) to each alternative. Use `input` for an exposed field and `bind` for owner-validated inputs such as a spring stiffness with private storage. Use a separate representative data set, including a private seed and any stochastic state. Fixtures must agree on the workload revision and number of observations per batch. The owner must ensure equivalent work and observation semantics. The library cannot establish equivalence from field sizes or function labels. Only use self-contained kernels and generators without external effects.
 
 ```rust
 let fixture = Fixture::new("increment-v1")

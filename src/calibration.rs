@@ -36,18 +36,25 @@ impl Fixture {
         self.id = Id::new();
     }
 
+    /// Bind through the owner's checked interface when a quantity hides
+    /// storage or enforces additional scientific constraints.
+    pub fn bind(
+        mut self,
+        supply: impl Fn(&mut Inputs) -> Result<()> + Send + Sync + 'static,
+    ) -> Self {
+        self.bindings.push(Box::new(supply));
+        self
+    }
+
     /// Generate data in the field's exact representation at trial setup.
     /// Include every required input. Supply one element for a scalar.
     pub fn input<T: Element, S: Source<T>>(
-        mut self,
+        self,
         field: &Field<T>,
         generate: impl Fn() -> Result<S> + Send + Sync + 'static,
     ) -> Self {
         let field = field.read_handle();
-        self.bindings.push(Box::new(move |inputs| {
-            inputs.bind_shaped(&field, field.shape(), generate()?)
-        }));
-        self
+        self.bind(move |inputs| inputs.bind_shaped(&field, field.shape(), generate()?))
     }
 
     /// Include this measurement and its required transfers after every batch.
