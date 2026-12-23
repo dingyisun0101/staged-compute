@@ -216,6 +216,12 @@ The [independent W01 fixture and protocol](https://github.com/dingyisun0101/stag
 
 For the first staged comparison, reproduce the inputs, arithmetic order, observed outputs and resource grants in that protocol. Verify the three-mass limit and complete reference outputs before timing. Rerun native candidates alongside the staged code under a predeclared paired sampling plan. The archived native timings establish historical baselines only. Staged overhead, mixed execution and automatic placement under a combined grant remain unqualified.
 
+#### Staged CPU correctness
+
+The [public spring-chain example](https://github.com/dingyisun0101/staged-physics/blob/68ff2c850ef945971c8e433fee64906a4846e2ee/examples/spring_chain.rs) composes [math](https://github.com/dingyisun0101/staged-math/tree/6b0b9e7e8c7111c495303bbb3cce32a20278c3a0) and [compute](https://github.com/dingyisun0101/staged-compute/tree/e3b0be26b6d0375f9cf4ab8f80b196b8d83853a9) on one CPU thread. The [comparison record](https://github.com/dingyisun0101/staged-physics/blob/f2b28543e4c6505748d213dcf2a3305657eef581/docs/verification/w01-staged.json) covers both full workloads, repeat runs and five independent Git consumers. All 42 initial and scheduled energy readings and both final fields for each workload matched the independent solver byte for byte. The [reproduction guide](https://github.com/dingyisun0101/staged-physics/blob/f2b28543e4c6505748d213dcf2a3305657eef581/docs/CONTRACT.md) describes the checks.
+
+The next stage covers parallel CPU execution, staged GPU execution, automatic placement and paired performance qualification. Keep the initial operation set fixed through G01.
+
 ## Validation before expansion
 
 ### G01 · Qualify both CPU and GPU before adding operations
