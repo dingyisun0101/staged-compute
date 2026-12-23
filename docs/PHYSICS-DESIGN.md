@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P06 cover interactions, evolution and step acceptance. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
 
 ## Declaring physical state
 
@@ -52,3 +52,55 @@ let reduced = Model::declare(Dimensionless)?;
 All components of a model follow its convention. A subsystem cannot override it. A reusable law can describe its dimensional requirements independently of the model that later composes it. Resolve the model's mode before numerical execution so kernels need no per-element mode switch.
 
 **Check** · Prepare two models using the same law definition and different modes. Verify that the validation result for each is independent of preparation order. Reject a conflicting subsystem override. Confirm that a dimensionless quantity inside a dimensional model leaves dimensional checks active for the rest of that model.
+
+## Composing physical evolution
+
+### P04 · Combine independent interaction contributions
+
+Each interaction can supply a live expression for its contribution to a physical quantity. The model declares how to combine contributions. For example, the following force sum adds gravity and elasticity first, then drag.
+
+```rust
+let total = (&gravitational)
+    .result_in(NewObject)
+    .addition(&elastic)
+    .addition(&resistance)
+    .finish()?;
+```
+
+The planner may fuse operations, evaluate independent contributions concurrently or reuse a single accumulator. It must preserve the declared arithmetic order, validation behavior and any requested observations. The caller need not allocate or clear a force buffer. Interactions that change state, such as breaking a bond, require an explicit transition.
+
+**Check** · Compare fused and separate execution of the same ordered sum with inputs sensitive to rounding. Observe one contribution independently. Verify the total, the observation and the absence of accumulated values from a preceding step.
+
+### P05 · Separate continuous equations from the integration method
+
+`Dynamics` associates each evolving quantity with an expression for its time derivative. An integration method turns that description into a `Transition` during preparation. For a particle model, velocity is the derivative of position and acceleration is the derivative of velocity.
+
+```rust
+let dynamics = Dynamics::declare()
+    .derivative(&positions, &velocities)
+    .derivative(&velocities, &acceleration)
+    .finish()?;
+
+let evolution = dynamics.integrate(RungeKutta4, &dt)?;
+```
+
+The integrator evaluates live dependencies against each stage's state and time. For example, drag reads the stage velocity. Quantities retained at initialization keep their original values. Each step reuses the prepared stage instructions. Intermediate stages remain private to the integrator.
+
+Discrete rules and custom methods can declare transitions directly. Compose them with generated transitions under the same ordered or simultaneous semantics. Evaluating a derivative cannot itself commit a discrete effect.
+
+**Check** · Prepare two integration methods for the same dynamics. Compare each with its own reference for a velocity-dependent force. Verify the intermediate stage inputs and that a discrete effect ordered after integration runs once per completed transition.
+
+### P06 · Support prescribed and adaptive steps
+
+A prescribed method uses the supplied time increment for each step. An adaptive method can estimate error, reject a trial and retry from the last accepted state with a revised increment. The method declares the acceptance and retry rules. [Compute](COMPUTE-DESIGN.md) prepares the control flow and accounts for trial workspace within the resource grant. Prescribed methods incur no mandatory adaptive workspace or retry checks.
+
+| Event | Effect on the run |
+| --- | --- |
+| Trial | Evaluate candidate values in private storage. Keep the accepted state available. |
+| Rejection | Discard the candidate. The controller may revise the next trial. Authoritative values, physical time, completed steps and stochastic progression remain unchanged. |
+| Acceptance | Validate and publish the coupled result. Advance physical time by the accepted increment. |
+| Failure | Report the error if the method cannot make progress within its retry policy. Execution failures follow the ordinary checked completion and recovery rules. |
+
+`execute_steps(n)` counts completed outer transitions. When each transition consists of one adaptive step, `n` counts accepted steps. Rejected trials never count toward `n`. A checkpoint at a completed boundary includes the controller state needed to continue, such as the next proposed increment. Ordinary rejection requires no checkpoint restore.
+
+**Check** · Start at time zero with one integration step per transition. For `execute_steps(2)`, reject a proposed increment of 0.5 and accept increments of 0.25 and 0.125. Verify three trials, two completed steps, final time 0.375 and unchanged stochastic progression on rejection. Repeat with two single-step calls, checkpoint and restore between calls, and compare the final state with the uninterrupted run. Exercise retry exhaustion separately and verify that it reports failure.

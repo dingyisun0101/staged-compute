@@ -65,6 +65,8 @@ The logical tables preserve operation meanings, versions, effects, constraints, 
 
 Instructions reference the prepared schedule and address storage by slot. Each run binds those slots to its own allocations. Keep a separate mapping from instructions back to declarations for diagnostics, including fused operations. Repeated steps execute the instructions without traversing the logical graph or rediscovering eligible kernels.
 
+For a declared retry, prepare the trial body, acceptance branch and failure exit once. After rejection, the next trial can reuse the workspace once pending accesses finish. The operation owner supplies the acceptance rule. Compute enforces the declared control flow, storage lifetimes and publication boundary. [Adaptive integration](PHYSICS-DESIGN.md) uses this mechanism.
+
 **Check** · Execute the same plan in two runs with distinct storage. Trace a fused instruction to its source operations and verify that repeated steps perform no graph construction or provider search.
 
 ### C06 · Plan predictable storage and manage variable demand

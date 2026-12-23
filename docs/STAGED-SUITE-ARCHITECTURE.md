@@ -241,6 +241,8 @@ Preserve the approved models, historical source revisions, fixtures and qualific
 
 The unit of comparison is a **completed workload**. For sustained runs, compare the cost per completed step or the throughput of a fixed amount of useful work. Compare equal observation schedules and wait for any outstanding work required for completion before stopping the timer.
 
+For adaptive integration, match the physical time interval, error criteria and required observations. Include rejected trials in recurring cost. Report accepted steps and rejected trials separately so that different step sizes remain visible in the comparison.
+
 | Cost | Accounting rule |
 | --- | --- |
 | Setup | Report graph construction, planning, backend startup, first-use compilation, allocation and initial transfers separately when they occur once. The cost must be reasonable and amortizable. |
@@ -259,12 +261,12 @@ The [staged-compute design](COMPUTE-DESIGN.md) covers plan reuse, declaration ha
 
 The [staged-math design](MATH-DESIGN.md) specifies when derived expressions read their inputs, how Rust types encode mathematical domains and where explicit conversions are required. Axis compatibility follows declaration identity or explicit alignment. Vectors and matrices wrap a shared tensor implementation whose ordered axes determine rank.
 
-The [staged-physics design](PHYSICS-DESIGN.md) describes independent physical quantities and their composition into models. Each model selects `Dimensional` or `Dimensionless` once. Physical roles, admissibility, axis compatibility and explicit conversion rules apply in both modes.
+The [staged-physics design](PHYSICS-DESIGN.md) describes independent physical quantities and their composition into models. Each model selects `Dimensional` or `Dimensionless` once. Physical roles, admissibility, axis compatibility and explicit conversion rules apply in both modes. Interactions supply independent contributions. Prescribed and adaptive methods turn continuous dynamics into transitions that can compose with explicit discrete rules.
 
 The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
-- **Math and physics** · Exact Rust signatures, selection argument syntax and the interface for declaring physical state and evolution.
+- **Math and physics** · Exact Rust signatures, selection argument syntax and method-specific error and retry policies.
 - **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
 - **Verification** · Workload sizes, representative repetition counts, native comparators, numerical comparisons, timing uncertainty and the permitted sustained performance gap.
 
