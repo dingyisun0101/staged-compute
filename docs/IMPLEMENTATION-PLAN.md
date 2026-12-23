@@ -168,6 +168,16 @@ Observation, plan inspection and rejected integration trials leave committed sto
 
 **Check** · Compare raw words with an independent reference, then compare distributions, event choices and complete trajectories separately. Vary worker counts, chunking and evaluation order. Start at a distant event, skip intervening coordinates and repeat reads. Reject stateful method identifiers in each supported record format. Compare uninterrupted execution with repeated calls, extra observations, rejected trials and checkpoint continuation. Test incompatible mappings, domain collisions and exhausted counters. Require distinct evidence for statistical quality and for exact replay.
 
+#### Portable checkpoint replay
+
+The [portable checkpoint checks](../tests/portable.rs) restore a run at step 6,000 into a new preparation whose input and snapshot slots differ. The final archive at step 10,000 matches uninterrupted execution byte for byte. The checks reject changes to logical reads, types, shapes and identities. Every strict prefix and every single-byte high-bit flip of the counter fixture fails to import.
+
+The [indexed walk](https://github.com/dingyisun0101/staged-math/blob/e3080fda60742a09f7b01b883b6b575d855f7495/docs/CONTRACT.md#portable-checkpoints) uses separate host processes to save after step 19 and resume through step 64. Both the library example and a fresh external consumer produced identical final archives for resumed and uninterrupted execution. The observed SHA-256 was `3c519e43fe457316a7aae91248f3ecf81a04618af23ad28ecfb02c45dc8ef9ca` on this configuration.
+
+The [spring-chain checks](https://github.com/dingyisun0101/staged-physics/blob/179379acc955198898e71a1dcbdd058f274b79f7/docs/CONTRACT.md#portable-restart) rebuild all declarations and restore the original coupling and retained initial energy. Serial CPU, four-worker CPU and CUDA each matched uninterrupted execution and the independent discrete solver through step 84. Seven fresh consumers resolved the pinned Git revisions. Both W01 outputs matched their previous reference digests for serial CPU, four-worker CPU, CUDA and automatic placement.
+
+These tests use [compute revision eec32aa](https://github.com/dingyisun0101/staged-compute/tree/eec32aa460508eb4e89ac617ba206697a40fed0d). They cover continuation within each provider. Cross-provider restart and sustained timing of periodic saves require separate evidence.
+
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 
 For each matched comparison, measure the ratio of staged to native recurring time for the same completed work. Native parity is the optimization target. Formal acceptance requires the **one-sided 95% upper confidence bound** on that ratio to be **at most 1.10** before rounding. The equivalent upper bound on overhead is 10%. A median is useful during development and cannot establish qualification on its own.
