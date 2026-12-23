@@ -27,7 +27,11 @@ impl Plan {
     pub fn instantiate<'a>(&self, inputs: impl Into<Bindings<'a>>) -> Result<Run> {
         let p = &self.inner;
         let mut inputs = inputs.into();
-        let mut buffers = Vec::with_capacity(p.fields.len() + p.instructions.len());
+        let slots = p
+            .instructions
+            .last()
+            .map_or(p.fields.len(), |op| op.outputs().end);
+        let mut buffers = Vec::with_capacity(slots);
         for (slot, desc) in p.fields.iter().enumerate() {
             let data = match &mut inputs {
                 Bindings::Borrowed(source) => {
@@ -38,7 +42,9 @@ impl Plan {
             buffers.push(data.ok_or(Error::MissingBinding { slot })?);
         }
         for op in &p.instructions {
-            buffers.push(p.fields[op.target].workspace()?);
+            for &target in op.targets() {
+                buffers.push(p.fields[target].workspace()?);
+            }
         }
         let mut initial = Vec::with_capacity(p.initializers.len());
         for (id, init) in &p.initializers {
@@ -79,17 +85,17 @@ impl Run {
             .ok_or(Error::StepOverflow)?;
         let p = &self.plan.inner;
         while self.completed < end {
-            for (index, op) in p.instructions.iter().enumerate() {
+            for op in &p.instructions {
                 // The instruction can only read fields or earlier results. Splitting here
                 // rules out an output alias even when a kernel reads its own old target.
-                let (inputs, outputs) = self.buffers.split_at_mut(p.fields.len() + index);
-                (op.invoke)(inputs, &op.reads, &mut outputs[0]).map_err(|cause| {
-                    Error::Execution {
+                let (inputs, outputs) = self.buffers.split_at_mut(op.first_output);
+                (op.invoke)(inputs, &op.reads, &mut outputs[..op.targets().len()]).map_err(
+                    |cause| Error::Execution {
                         operation: op.name,
                         completed_steps: self.completed,
                         cause: Box::new(cause),
-                    }
-                })?;
+                    },
+                )?;
             }
             for &(field, version) in &p.publications {
                 self.buffers.swap(field, version);

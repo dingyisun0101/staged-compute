@@ -7,15 +7,26 @@ use crate::{
 use std::{any::Any, cell::RefCell, sync::Arc};
 
 /// An erased call acts on whole buffers. No type lookup occurs per element.
-pub(crate) type Kernel = dyn Fn(&[Buffer], &[usize], &mut Buffer) -> Result<()> + Send + Sync;
+pub(crate) type Kernel = dyn Fn(&[Buffer], &[usize], &mut [Buffer]) -> Result<()> + Send + Sync;
 
 /// A logical update before placement and version resolution.
 pub(crate) struct Update {
     pub(crate) name: &'static str,
-    pub(crate) target: Arc<Descriptor>,
+    /// Write targets occupy this prefix of the inputs.
+    pub(crate) outputs: usize,
     pub(crate) inputs: Vec<Arc<Descriptor>>,
     pub(crate) policies: Policies,
     pub(crate) invoke: Arc<Kernel>,
+}
+
+/// Clear unpublished data left by a previous step, including any failed attempt.
+fn output<T: Element>(buffer: &mut Buffer) -> &mut [T] {
+    let data: &mut dyn Any = buffer.as_mut();
+    let out = data
+        .downcast_mut::<Vec<T>>()
+        .expect("prepared output matches target type");
+    out.fill(T::default());
+    out
 }
 
 /// Accumulates operations only while the declaration closure is running.
@@ -60,14 +71,9 @@ impl<T: Element> State<'_, T> {
     ) -> Result<()> {
         let mut inputs = reads.dependencies().0;
         inputs.insert(0, self.field.desc.clone());
-        let invoke = move |buffers: &[Buffer], slots: &[usize], output: &mut Buffer| {
+        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer]| {
             let old = slice(&buffers[slots[0]]);
-            let data: &mut dyn Any = output.as_mut();
-            let out = data
-                .downcast_mut::<Vec<T>>()
-                .expect("prepared output matches target type");
-            // A failed kernel may have left arbitrary bytes in its private output.
-            out.fill(T::default());
+            let out = output(&mut outputs[0]);
             kernel(
                 old,
                 R::decode(Frame {
@@ -79,9 +85,49 @@ impl<T: Element> State<'_, T> {
         };
         self.draft.0.borrow_mut().push(Update {
             name,
-            target: self.field.desc.clone(),
+            outputs: 1,
             inputs,
             policies: self.policies.clone(),
+            invoke: Arc::new(invoke),
+        });
+        Ok(())
+    }
+
+    /// Declare a single kernel with two outputs under the same transition authority.
+    /// Both inputs precede either output. A failure publishes neither result.
+    pub fn update_pair_with<U: Element, R: ReadSet>(
+        &mut self,
+        other: &mut State<'_, U>,
+        name: &'static str,
+        reads: R,
+        kernel: impl for<'a> Fn((&[T], &[U]), R::Slices<'a>, (&mut [T], &mut [U])) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
+        if !std::ptr::eq(self.draft, other.draft) {
+            return Err(Error::DifferentTransitions);
+        }
+        let mut inputs = vec![self.field.desc.clone(), other.field.desc.clone()];
+        inputs.extend(reads.dependencies().0);
+        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer]| {
+            let [first, second] = outputs else {
+                unreachable!("two prepared outputs")
+            };
+            kernel(
+                (slice(&buffers[slots[0]]), slice(&buffers[slots[1]])),
+                R::decode(Frame {
+                    buffers,
+                    slots: &slots[2..],
+                }),
+                (output(first), output(second)),
+            )
+        };
+        self.draft.0.borrow_mut().push(Update {
+            name,
+            outputs: 2,
+            inputs,
+            policies: self.policies.combined(&other.policies),
             invoke: Arc::new(invoke),
         });
         Ok(())
@@ -169,7 +215,10 @@ impl Transition {
         if !ordered {
             let mut seen = std::collections::HashSet::new();
             for op in &updates {
-                if !seen.insert(&op.target.id) {
+                if op.inputs[..op.outputs]
+                    .iter()
+                    .any(|target| !seen.insert(&target.id))
+                {
                     return Err(Error::ConflictingWrites);
                 }
             }

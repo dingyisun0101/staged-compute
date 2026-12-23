@@ -447,3 +447,79 @@ fn later_requests_cannot_erase_requirements_or_relax_limits() -> Result<()> {
     ));
     Ok(())
 }
+
+#[test]
+fn paired_dispatch_advances_both_versions_and_rolls_back_failure() -> Result<()> {
+    let mut x = Field::<i32>::new([1])?;
+    let mut y = Field::<f64>::new([2])?;
+    let factor = Field::<f64>::new([])?;
+    let transition = Transition::ordered((&mut x, &mut y), |(mut a, mut b)| {
+        a.update_pair_with(&mut b, "pair", &factor, |(x, y), k, (nx, ny)| {
+            nx[0] = x[0] + 1;
+            ny[0] = y[0] * k[0];
+            ny[1] = y[1] + 1.0;
+            if x[0] == 2 {
+                return Err(Error::Kernel("second step"));
+            }
+            Ok(())
+        })?;
+        a.update_with("use pair", b.read(), |x, y, out| {
+            assert_eq!((x[0], y[0]), (1, 6.0));
+            out[0] = x[0] + 1;
+            Ok(())
+        })
+    })?;
+    let plan = Program::declare()
+        .transition(transition)
+        .prepare(&ExecutionContext::declare())?;
+    assert_eq!(plan.storage_bytes(), 52);
+    assert_eq!(plan.instructions()[0].targets(), [0, 1]);
+    assert_eq!(plan.instructions()[0].outputs(), 3..5);
+    assert_eq!(plan.instructions()[1].reads(), [3, 4]);
+    let mut inputs = Inputs::new();
+    inputs.bind(&x, [0])?;
+    inputs.bind(&y, [3.0, 1.0])?;
+    inputs.bind_shaped(&factor, [], [2.0])?;
+    let mut run = plan.instantiate(inputs)?;
+    assert!(matches!(
+        run.execute_steps(2),
+        Err(Error::Execution {
+            completed_steps: 1,
+            operation: "pair",
+            ..
+        })
+    ));
+    assert_eq!(run.observe(&x)?, [2]);
+    assert_eq!(run.observe(&y)?, [6.0, 2.0]);
+    Ok(())
+}
+
+#[test]
+fn paired_outputs_obey_scope_conflicts_and_placement() -> Result<()> {
+    let mut x = Field::<i32>::new([1])?;
+    let mut y = Field::<i32>::new([1])?;
+    let mixed = Transition::ordered(&mut x, |mut a| {
+        Transition::ordered(&mut y, |mut b| {
+            a.update_pair_with(&mut b, "cross", (), |_, _, _| Ok(()))
+        })?;
+        Ok(())
+    });
+    assert!(matches!(mixed, Err(Error::DifferentTransitions)));
+    let conflict = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+        a.update_pair_with(&mut b, "pair", (), |_, _, _| Ok(()))?;
+        b.update("duplicate", increment)
+    });
+    assert!(matches!(conflict, Err(Error::ConflictingWrites)));
+    let pair = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+        a.select_device(Required(Cpu));
+        b.select_device(Required(Gpu));
+        a.update_pair_with(&mut b, "pair", (), |_, _, _| Ok(()))
+    })?;
+    assert!(matches!(
+        Program::declare()
+            .transition(pair)
+            .prepare(&ExecutionContext::declare()),
+        Err(Error::ConflictingRequirements { .. })
+    ));
+    Ok(())
+}

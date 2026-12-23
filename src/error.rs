@@ -29,6 +29,8 @@ pub enum Error {
     EmptyTransition,
     /// Two simultaneous updates publish to the same identity.
     ConflictingWrites,
+    /// Coupled outputs require write handles from a single declaration.
+    DifferentTransitions,
     /// Two different devices were required for the same operation.
     ConflictingRequirements {
         /// First source of a mandatory choice.

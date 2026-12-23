@@ -8,7 +8,7 @@ This page covers the CPU foundation on `codex/refactor`. The [compute design](CO
 
 `Inputs::bind` accepts arrays, slices and vectors with the field's exact element type for rank one. Use `bind_shaped` for explicitly shaped flat data. Shape and length errors, duplicate bindings and unrepresentable sizes fail before execution. Numeric conversion must be explicit in the caller.
 
-Use `Transition::ordered` or `Transition::simultaneous` on mutable declarations to obtain temporary write handles. Each `update` receives the preceding value and a distinct default-filled output. Use `update_with` to declare additional reads. A kernel can read one extra field or a tuple of up to four. Multiple targets can be grouped with tuples. An ordinary field or a measurement has no write authority.
+Use `Transition::ordered` or `Transition::simultaneous` on mutable declarations to obtain temporary write handles. Each `update` receives the preceding value and a distinct default-filled output. Use `update_with` to declare additional reads. A kernel can read one extra field or a tuple of up to four. For a coupled calculation, use `update_pair_with` on two write handles from the same transition. The kernel sees both prior versions and produces both outputs in one dispatch. The plan enforces both placement policies and exposes the destination slots through `targets()`. An ordinary field or a measurement has no write authority.
 
 - Ordered operations see all preceding writes in the group.
 - Simultaneous operations see the same starting values and reject repeated writes to one identity.
@@ -18,7 +18,7 @@ A numerical closure must act only on supplied data and immutable parameters. Use
 
 ## Prepare and instantiate
 
-`Program::prepare(&context)` discovers dependencies, assigns input and version slots, selects the host implementation and records final publications. Preparing the same program again produces an independent plan. Use `slot`, `is_state`, `instructions`, `retained_reads`, `storage_bytes` and `fallbacks` on the plan to inspect the result. Read slots start with the preceding target version. Private output slots follow the input slots in instruction order.
+`Program::prepare(&context)` discovers dependencies, assigns input and version slots, selects the host implementation and records final publications. Preparing the same program again produces an independent plan. Use `slot`, `is_state`, `instructions`, `retained_reads`, `storage_bytes` and `fallbacks` on the plan to inspect the result. Read slots start with the preceding target version. Private output slots follow the input slots in instruction and target order. Each instruction reports its range through `outputs()`.
 
 Context, program and scoped update requests accumulate. `Automatic` adds no constraint. `Preferred(Gpu)` records its unmet preference and reason. `Required(Gpu)` fails because this executor provides only CPU execution. Conflicting requirements fail before a kernel runs. Cross-device cost comparison remains future work.
 
@@ -29,7 +29,7 @@ Context, program and scoped update requests accumulate. `Automatic` adds no cons
 
 Missing inputs fail with the affected plan slot. Every run owns its mutable state. Plans share immutable instructions and can be used concurrently. The consumer controls concurrency between runs.
 
-`ExecutionContext::memory_limit` bounds the logical bytes of field contents, one private output per instruction and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
+`ExecutionContext::memory_limit` bounds the logical bytes of field contents, one private buffer per output and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
 
 ## Execute, observe and restore
 

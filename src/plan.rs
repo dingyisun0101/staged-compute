@@ -104,15 +104,23 @@ impl Program {
     }
 }
 
-/// A single host dispatch. Read slots include the target's preceding version first.
+/// A single host dispatch. Read slots begin with the preceding versions of all targets.
 pub struct Instruction {
     pub(crate) name: &'static str,
     pub(crate) reads: Box<[usize]>,
-    pub(crate) target: usize,
+    targets: Box<[usize]>,
+    pub(crate) first_output: usize,
     pub(crate) invoke: Arc<Kernel>,
 }
 
 impl Instruction {
+    /// Make all private outputs visible to subsequent reads at the same logical instant.
+    fn advance(&self, current: &mut [usize]) {
+        for (&target, version) in self.targets.iter().zip(self.outputs()) {
+            current[target] = version;
+        }
+    }
+
     /// Consumer-supplied label.
     pub fn name(&self) -> &'static str {
         self.name
@@ -125,9 +133,13 @@ impl Instruction {
     pub fn reads(&self) -> &[usize] {
         &self.reads
     }
-    /// Authoritative field slot this instruction will advance.
-    pub fn target(&self) -> usize {
-        self.target
+    /// Authoritative field slots in kernel output order.
+    pub fn targets(&self) -> &[usize] {
+        &self.targets
+    }
+    /// Consecutive private versions produced by this dispatch.
+    pub fn outputs(&self) -> std::ops::Range<usize> {
+        self.first_output..self.first_output + self.targets.len()
     }
 }
 
@@ -137,7 +149,7 @@ pub(crate) struct Retained {
     pub(crate) snapshot: Option<usize>,
 }
 
-/// Fields occupy the first slots. Each instruction then writes a fresh private version.
+/// Fields occupy the first slots. Each output gets a distinct private version.
 /// Publication swaps the final versions into the first slots only after checked completion.
 #[derive(Default)]
 pub(crate) struct Prepared {
@@ -178,29 +190,35 @@ impl Prepared {
     fn lower(&mut self, groups: &[Transition]) -> Result<()> {
         let count = self.fields.len();
         let mut current: Vec<_> = (0..count).collect();
+        let mut next = count;
         for group in groups {
             let start = self.instructions.len();
             for op in &group.updates {
-                let target = self.slots[&op.target.id];
                 let reads = op
                     .inputs
                     .iter()
                     .map(|d| current[self.slots[&d.id]])
                     .collect();
-                self.account(op.target.bytes)?;
-                if group.ordered {
-                    current[target] = count + self.instructions.len();
+                let targets = self.resolve_reads(&op.inputs[..op.outputs])?;
+                for target in &op.inputs[..op.outputs] {
+                    self.account(target.bytes)?;
                 }
-                self.instructions.push(Instruction {
+                let instruction = Instruction {
                     name: op.name,
                     reads,
-                    target,
+                    targets,
+                    first_output: next,
                     invoke: op.invoke.clone(),
-                });
+                };
+                next += op.outputs;
+                if group.ordered {
+                    instruction.advance(&mut current);
+                }
+                self.instructions.push(instruction);
             }
             if !group.ordered {
-                for (i, op) in self.instructions.iter().enumerate().skip(start) {
-                    current[op.target] = count + i;
+                for op in &self.instructions[start..] {
+                    op.advance(&mut current);
                 }
             }
         }

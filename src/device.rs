@@ -35,6 +35,15 @@ impl Policies {
         }
     }
 
+    /// A coupled kernel must honor both outputs' placement policies.
+    pub(crate) fn combined(&self, other: &Self) -> Self {
+        let mut policies = self.clone();
+        for &choice in &other.0 {
+            policies.add(choice);
+        }
+        policies
+    }
+
     fn scoped(&self, scope: Scope) -> impl Iterator<Item = (Scope, Selection)> + Clone {
         self.0.iter().copied().map(move |request| (scope, request))
     }
