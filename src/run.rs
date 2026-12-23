@@ -128,9 +128,10 @@ impl Run {
         if !Arc::ptr_eq(&self.plan.inner, &checkpoint.plan.inner) {
             return Err(Error::IncompatibleCheckpoint);
         }
-        let replacement: Vec<_> = checkpoint.fields.iter().map(|b| b.duplicate()).collect();
-        for (slot, value) in self.buffers.iter_mut().zip(replacement) {
-            *slot = value;
+        // Plan identity proves all slot types and lengths before the first write.
+        // Restoring requires no second working copy of the checkpoint.
+        for (slot, value) in self.buffers.iter_mut().zip(&checkpoint.fields) {
+            slot.restore_from(value.as_ref());
         }
         self.initial.clone_from(&checkpoint.initial);
         self.completed = checkpoint.completed;

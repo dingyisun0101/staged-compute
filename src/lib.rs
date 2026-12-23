@@ -2,6 +2,36 @@
 //!
 //! The numerical and physical meaning of each operation belongs to its author.
 //! See [Program] for preparation and [Plan::instantiate] for data ownership.
+//!
+//! ```
+//! use staged_compute::{ExecutionContext, Field, Inputs, Measurement, Program, Transition};
+//!
+//! let mut x = Field::<i32>::new([3])?;
+//! let mut inputs = Inputs::new();
+//! inputs.bind(&x, [1, 2, 3])?;
+//!
+//! let sum = Measurement::new("sum", &x, |values| Ok(values.iter().sum::<i32>()));
+//! let initial = sum.at_initialization();
+//! let increment = Transition::ordered(&mut x, |mut state| {
+//!     state.update("increment", |old, next| {
+//!         for (source, target) in old.iter().zip(next) {
+//!             *target = source.checked_add(1).ok_or(staged_compute::Error::Kernel("overflow"))?;
+//!         }
+//!         Ok(())
+//!     })
+//! })?;
+//!
+//! let plan = Program::declare()
+//!     .transition(increment)
+//!     .retain(&initial)
+//!     .prepare(&ExecutionContext::declare())?;
+//! let mut run = plan.instantiate(inputs)?;
+//! run.execute_steps(5)?;
+//! assert_eq!(run.observe(&x)?, [6, 7, 8]);
+//! assert_eq!(run.observe(&sum)?, 21);
+//! assert_eq!(run.observe(&initial)?, 6);
+//! # Ok::<(), staged_compute::Error>(())
+//! ```
 
 mod device;
 mod error;

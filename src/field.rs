@@ -35,7 +35,10 @@ impl Hash for Id {
 
 /// The only stored field representation is Vec<T>. Erasure happens at buffer granularity.
 pub(crate) trait Storage: Any + Send + Sync {
+    /// Capture a copy for a borrowed binding or a caller-owned checkpoint.
     fn duplicate(&self) -> Buffer;
+    /// Restore a field from the same plan directly into its existing allocation.
+    fn restore_from(&mut self, source: &dyn Storage);
 }
 
 pub(crate) type Buffer = Box<dyn Storage>;
@@ -43,6 +46,13 @@ pub(crate) type Buffer = Box<dyn Storage>;
 impl<T: Element> Storage for Vec<T> {
     fn duplicate(&self) -> Buffer {
         Box::new(self.clone())
+    }
+    fn restore_from(&mut self, source: &dyn Storage) {
+        let source: &dyn Any = source;
+        let data = source
+            .downcast_ref::<Vec<T>>()
+            .expect("checkpoint shares plan and slot type");
+        self.copy_from_slice(data);
     }
 }
 

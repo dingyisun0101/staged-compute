@@ -25,7 +25,10 @@ fn move_transfers_the_binding_and_steps_recycle_storage() -> Result<()> {
     assert_ne!(address, slice::<i32>(&borrowed.buffers[0]).as_ptr());
     assert_eq!(address, slice::<i32>(&owned.buffers[0]).as_ptr());
     let other = slice::<i32>(&owned.buffers[1]).as_ptr();
+    let checkpoint = owned.checkpoint();
     owned.execute()?;
+    assert_eq!(other, slice::<i32>(&owned.buffers[0]).as_ptr());
+    owned.restore(&checkpoint)?;
     assert_eq!(other, slice::<i32>(&owned.buffers[0]).as_ptr());
     owned.execute_steps(99)?;
     assert_eq!(address, slice::<i32>(&owned.buffers[0]).as_ptr());
