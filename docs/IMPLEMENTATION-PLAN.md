@@ -123,6 +123,35 @@ Use a separate consumer with only `staged-compute` as a direct dependency. The c
 
 Bind `[1, 2, 3]` before preparation. Prepare once and create three runs using the two borrows and final move shown above. Observe the first array before advancing it, then execute five steps on that run alone. Verify that the new array is `[6, 7, 8]`, its sum is `21`, and the saved observation and the other two runs still contain `[1, 2, 3]`. Inspect the plan for one discovered write target. Repeat with a GPU preference and a CPU-only grant to check the reported fallback.
 
+## Verification and performance baselines
+
+### V01 · Require bitwise replay within a fixed configuration
+
+Identical inputs and starting state must reproduce the same result bits for a fixed executable, hardware, numerical environment, execution plan, actual providers and resource configuration. Record those facts along with the stochastic specification. An unrecorded scheduling decision cannot change the result. A provider that cannot satisfy this rule is ineligible for that configuration.
+
+Across configurations, compare floating-point results against tolerances declared in advance for each algorithm and observable. Preserve exact integer, logical and indexing results wherever the inputs and mapping are identical. Neither tolerances nor performance targets permit an implicit cast, a change in declared arithmetic order or a different random stream.
+
+#### Randomness and replay
+
+Use the [Physics in Parallel reference and comparison cases](verification/pip-replay.md) as the minimum standard. Treat the generator, the mapping from words to samples and the downstream simulation as separate contracts. A change that affects the sequence needs a new mapping version. A request for a historical version must reproduce its contract or fail explicitly.
+
+| Layer | Replay responsibility |
+| --- | --- |
+| Application and Workflow | Supply the seed and method explicitly. Only an explicit entropy request may create a fresh seed. Save the resolved seed, its encoding and the complete run configuration before execution. |
+| Math | Version the generator, coordinate mapping, sampling algorithms and stateful stream layout. Record distribution parameters, bounds and precision. Reject unsupported methods and incompatible versions. |
+| Physics | Assign stable purposes and logical event coordinates. Declare counters and other continuation state. Preserve the scientific meaning of each draw across steps and retries. |
+| Compute | Preserve the mapping under scheduling, fusion, storage reuse and recomputation. Publish changes to stochastic state with the associated accepted result. |
+
+For indexed draws, use the resolved seed and method together with the logical step or sweep, purpose domain, global item, component and draw index. Give independent streams distinct, stable domains. Check names and numeric identifiers for collisions with reserved and application domains. Never derive coordinates from worker identity, dispatch order, storage offsets or plan-local slots. A rejection inside a sampler consumes only that draw's reserved sequence. Detect coordinate exhaustion before wraparound.
+
+The same versioned indexed mapping must yield identical raw words and exact discrete selections for identical coordinates and operands, including across worker counts, partition boundaries and compatible CPU and GPU providers. Compare uniform outputs bitwise for the same specified bit mapping and precision. Floating transforms such as a normal sampler require bitwise replay within the fixed configuration. Cross-platform bitwise claims for those transforms require separate evidence.
+
+For stateful streams, preserve logical lane assignment, call order, call shapes and continuation state. A resumable stream must restore all state needed for the next draw, including pending samples. Reject an incompatible or unsupported restore. Never restart a continued stream from its original seed.
+
+Observation, plan inspection and rejected integration trials leave committed stochastic progression unchanged. A retry follows the integrator's declared rule for reusing or subdividing noise. A checkpoint must preserve any pending noise needed to resume that rule. A failed execution follows [C08](COMPUTE-DESIGN.md) when state integrity is uncertain.
+
+**Check** · Compare raw words with an independent reference, then compare distributions, event choices and complete trajectories separately. Vary worker counts, chunking and evaluation order for indexed draws. Compare uninterrupted execution with repeated calls, extra observations, rejected trials and checkpoint continuation. Test incompatible mappings, domain collisions and exhausted counters. Require distinct evidence for statistical quality and for exact replay.
+
 ## Implementation sequence
 
 1. Exercise the [compute interface](#compute-interface) with the [standalone consumer](#first-standalone-compute-consumer).

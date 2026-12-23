@@ -6,7 +6,7 @@ The staged suite lets scientists declare data, transformations, constraints and 
 
 This specification describes the target architecture. Each check is an acceptance criterion for future work. The [current compute contract](CONTRACT.md) describes the existing implementation.
 
-[Ownership](#scope-and-ownership) · [Framework](#framework-decisions) · [Technical design](#technical-decisions) · [Performance](#performance-acceptance) · [Open details](#details-for-library-design)
+[Ownership](#scope-and-ownership) · [Framework](#framework-decisions) · [Technical design](#technical-decisions) · [Reproducibility](#numerical-reproducibility) · [Performance](#performance-acceptance) · [Open details](#details-for-library-design)
 
 ## Scope and ownership
 
@@ -236,6 +236,10 @@ Design the new interfaces, abstractions and computational foundations from first
 Preserve the approved models, historical source revisions, fixtures and qualification evidence. Prior results apply to their recorded implementations. The new suite must earn its own correctness and performance evidence.
 
 **Check** · Reproduce the source and rationale for each reused component. Verify that the new build can run independently of the old implementation.
+
+## Numerical reproducibility
+
+Require bitwise replay within a fixed configuration. For stochastic work, the seed, method, mapping versions and logical draw coordinates are part of the scientific input. Changing worker scheduling must preserve indexed random words. Across configurations, use the [replay rules](IMPLEMENTATION-PLAN.md#verification-and-performance-baselines) to distinguish exact results from floating-point comparisons with predeclared tolerances. Verify correctness before qualifying performance.
 
 ## Performance acceptance
 
