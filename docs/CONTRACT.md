@@ -57,7 +57,7 @@ The total step ceiling includes every warmup. The planner checks this ceiling be
 
 Inspect `Resolution::calibration` for the environment, workload, batch length, steps executed and elapsed setup time. Each assessment reports a projection, fresh samples, cached samples or no cost when unnecessary. A rejected alternative retains its error. An unchanged context and its clones share the last successful comparison in memory. Reuse requires the same program declaration, fixture identity, provider and grant. A changed program, new pool, new memory or GPU grant, or reattached calibration forces new measurements. Reattach calibration when the host, device, driver, affinity or other external conditions change. Changing the label on an unrelated context cannot import old timings. A concurrent attempt on a busy session returns `CalibrationBusy`.
 
-The [calibration tests](../tests/calibration.rs) verify budget checks, observation cadence, cache isolation, failures and checkpoint continuity. Calibration compares explicit alternatives after provider resolution. Device placement within an individual program still uses the resource grant's projection.
+The [calibration tests](../tests/calibration.rs) verify budget checks, observation cadence, cache isolation, failures and checkpoint continuity. Calibration compares explicit alternatives after provider resolution. Device placement within an individual program still uses the resource grant's projection. The [spring-chain check](https://github.com/dingyisun0101/staged-physics/blob/5fd490fa5a312c4ea380a645364d769332612667/tests/chain.rs) exercises explicit host and CUDA alternatives, with separate trial and production coupling values.
 
 ### Execution resources
 
