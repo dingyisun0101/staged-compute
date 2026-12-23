@@ -1,6 +1,6 @@
 # staged-math design
 
-This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
+This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M06 cover axes, mathematical roles and rank. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
 
 ## Defining mathematical values
 
@@ -78,3 +78,49 @@ Both `into_*` methods consume the expression builder. The borrowed sources `n` a
 Reject incompatible types at the earliest point where the mismatch is known. The compiler may fuse a declared conversion into a consumer when the conversion's checks, result and failure behavior are preserved. The logical conversion remains visible in the plan.
 
 **Check** · Reject direct integer and real addition, implicit `f32` to `f64` widening and implicit narrowing under every selection policy. Verify that explicit widening preserves the value and leaves the source bound to `f32`. Verify that the explicit inclusion succeeds for 42 and rejects 16,777,217 when exact representation in `f32` is required. Compare fused and separate paths for both outcomes.
+
+## Organizing mathematical collections
+
+### M04 · Match axes by declared identity
+
+When an operation pairs entries along corresponding axes, the declarations must share those axes or the caller must supply an explicit alignment. Equal lengths, labels and names cannot establish shared identity. Reusing an axis declaration across modules preserves its identity.
+
+```rust
+let particles = Axis::with_length(100)?;
+let timesteps = Axis::with_length(100)?;
+
+let mass = Vector::<Real>::declare(&particles)?;
+let charge = Vector::<Real>::declare(&particles)?;
+let history = Vector::<Real>::declare(&timesteps)?;
+```
+
+`mass` and `charge` share the particle axis. Pairing either with `history` requires explicit alignment even though all three have the same ordered labels. Math validates the correspondence before execution. Any required reordering must be visible to the planner.
+
+**Check** · Accept matching uses of the same axis declaration. Reject a separately declared axis with identical labels until a valid alignment is supplied. Use distinguishable entries to verify that an explicit permutation pairs the intended values.
+
+### M05 · Share one tensor implementation across mathematical roles
+
+`Tensor<D>` implements the ordered axes, indexing, selection and structural transformations common to mathematical collections. `Vector<D>` and `Matrix<D>` are distinct Rust wrappers that expose role-specific algebra.
+
+```rust
+pub struct Vector<D>(Tensor<D>);
+pub struct Matrix<D>(Tensor<D>);
+```
+
+A tensor indexed by particle and time can have rank two without carrying the matrix role. To use a compatible tensor through another role, request a checked view explicitly. The view shares the underlying identity, numerical storage and access restrictions. Its creation requires no element copy and grants no additional write authority.
+
+**Check** · Reject a general tensor passed directly to a matrix-only operation. Verify that a checked matrix view of a compatible rank-two tensor shares its source storage and that the planner recognizes aliases through either handle.
+
+### M06 · Store rank in the ordered axis description
+
+The public type `Tensor<D>` carries the mathematical domain. Its ordered list of axes determines the rank. General tensors of different ranks can therefore share one Rust type.
+
+```rust
+let components = Axis::with_length(3)?;
+let samples = Tensor::<Real>::declare([&particles, &timesteps])?;
+let positions = Tensor::<Real>::declare([&particles, &timesteps, &components])?;
+```
+
+Vector construction requires rank one. Matrix construction requires rank two. General tensor operations validate rank during construction or preparation, as soon as the required structure is available. Under [C03](COMPUTE-DESIGN.md), preparation fixes rank and extents for the plan. The planner can specialize kernels using those facts without repeating rank checks inside numerical loops.
+
+**Check** · Declare rank-two and rank-three tensors with the same Rust type. Reject a matrix view of the rank-three tensor. Verify that a prepared plan rejects a rank change even when the element count stays constant.
