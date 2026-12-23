@@ -202,9 +202,25 @@ Compare individual steps with an independent implementation of the same discrete
 
 The small case checks correctness. Use representative chain lengths and observation schedules for V02 and V03. A later stochastic forcing case must satisfy V01 separately.
 
+## Validation before expansion
+
+### G01 · Qualify both CPU and GPU before adding operations
+
+Start with only the operations needed by the standalone consumers and the [spring chain](#first-cross-library-workload). Resolve problems with data layout, scheduling and transfers while this set is small. The backends can progress at different rates. Expand the operation set only after both backends and the planner pass the following checks.
+
+Verify the standalone builds under R01–R03. For each execution case below, record the actual providers, check the W01 results against the independent references and apply [V01–V03](#verification-and-performance-baselines). Require bitwise replay within each fixed configuration and use the declared tolerances for floating-point comparisons across configurations. Qualify sustained time separately for every representative workload after correctness and replay pass.
+
+| Selection | Evidence required |
+| --- | --- |
+| `Required(Cpu)` | Verify CPU execution and qualify against the optimized native CPU implementation. |
+| `Required(Gpu)` | Verify GPU execution and qualify against the optimized native GPU implementation. A CPU fallback cannot satisfy this case. |
+| `Automatic` | Grant both devices with no device preference. Qualify the selected plan against the fastest eligible native strategy, including mixed execution where applicable. |
+
+**Check** · If both backends pass but automatic placement misses the V02 ceiling, keep the operation set unchanged. The same applies when GPU evidence is missing or a timing bound is inconclusive. Continue correcting and verifying the initial workload until all cases pass.
+
 ## Implementation sequence
 
 1. Exercise the [compute interface](#compute-interface) with the [standalone consumer](#first-standalone-compute-consumer).
 2. Establish numerical references and matched native performance baselines under the [performance acceptance rule](STAGED-SUITE-ARCHITECTURE.md#performance-acceptance).
 3. Exercise the [coupled spring chain](#first-cross-library-workload) through the public interfaces of all three libraries.
-4. Verify standalone builds, numerical correctness and sustained cost before expanding coverage.
+4. Complete [validation on both backends and the planner](#validation-before-expansion) before expanding the operation set.

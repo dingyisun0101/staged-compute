@@ -278,4 +278,4 @@ The following details remain open within the agreed architecture.
 - **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
 - **Verification** · Workload sizes, native implementations, numerical tolerances and the sampling and estimation procedure for the one-sided bound.
 
-The [implementation plan](IMPLEMENTATION-PLAN.md) keeps three independent repositories with one public crate each. It starts with the compute interfaces and standalone consumers, then exercises a [coupled spring chain](IMPLEMENTATION-PLAN.md#first-cross-library-workload) through all three libraries before expanding coverage.
+The [implementation plan](IMPLEMENTATION-PLAN.md) keeps three independent repositories with one public crate each. It starts with the compute interfaces and standalone consumers, then exercises a [coupled spring chain](IMPLEMENTATION-PLAN.md#first-cross-library-workload) through all three libraries. [Expansion requires qualification](IMPLEMENTATION-PLAN.md#validation-before-expansion) of CPU execution, GPU execution and automatic placement.
