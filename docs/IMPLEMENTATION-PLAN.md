@@ -174,9 +174,37 @@ Declare the native candidates before measurement. Include applicable CPU, GPU an
 
 **Check** · Consider illustrative recurring times of 80 seconds for native CPU, 100 seconds for native GPU and 105 seconds for staged GPU. The GPU comparison gives 5% overhead. If `Automatic` selects GPU while both devices are eligible, the planner comparison gives 31.25% overhead against CPU. With `Required(Gpu)` or a feasible `Preferred(Gpu)`, the CPU strategy is ineligible. These point estimates illustrate reference selection. Formal acceptance still requires V02.
 
+## First cross-library workload
+
+### W01 · Exercise a chain of coupled harmonic oscillators
+
+Use an open chain of $N$ identical masses $m>0$ with displacements $q_i$ from equilibrium and velocities $v_i$. Each mass has its own restoring spring of stiffness $k>0$. A spring of stiffness $c\geq 0$ connects each adjacent pair once. The ends have no additional neighbors. This gives the planner genuine dependencies between sites. Setting $c=0$ recovers independent oscillators without changing the declarations.
+
+Let $A_i$ contain the adjacent sites within the chain. Evaluate the local force first, then add the contributions from the left and right neighbors where present.
+
+$$\dot q_i=v_i,\qquad m\dot v_i=-kq_i+c\sum_{j\in A_i}(q_j-q_i).$$
+
+Retain the initial energy and observe the current energy at completed steps. Count each connecting spring once.
+
+$$E=\frac{1}{2}\sum_{i=1}^{N}(mv_i^2+kq_i^2)+\frac{c}{2}\sum_{i=1}^{N-1}(q_{i+1}-q_i)^2.$$
+
+| Library | What the workload exercises |
+| --- | --- |
+| [Math](MATH-DESIGN.md) | Share one site axis across displacement and velocity. Express neighbor reads explicitly and reduce the energy terms in a declared order. |
+| [Physics](PHYSICS-DESIGN.md) | Compose the restoring and neighbor forces. Use `Dynamics` to generate a prescribed-step transition that evaluates all forces against the appropriate stage state. |
+| [Compute](COMPUTE-DESIGN.md) | Prepare once for a fixed chain length. Bind the coupling at instantiation. Advance both state fields together, preserve outstanding neighbor reads and return independent observations. |
+
+**Check** · In dimensionless units use $N=3$, $m=k=1$, $q(0)=(1,0,0)$ and zero initial velocities. Instantiate the same plan twice. With $c=1$, the initial acceleration is $(-2,1,0)$ and energy is $1$. With $c=0$, they are $(-1,0,0)$ and $1/2$. Advance the runs independently and verify that each retained energy stays fixed.
+
+For an independent trajectory reference, decompose the initial displacement as $(1,1,1)/3+(1,0,-1)/2+(1,-2,1)/6$. The three terms have squared angular frequencies $1$, $1+c$ and $1+3c$ respectively. For each term, use its angular frequency $\omega$ and multiply the term by $\cos(\omega t)$ for displacement and by $-\omega\sin(\omega t)$ for velocity. Sum the three contributions to each field. At zero coupling only the first mass moves.
+
+Compare individual steps with an independent implementation of the same discrete method. Check convergence to the continuous solution at fixed physical time as the step shrinks. Allow for integration error in live energy.
+
+The small case checks correctness. Use representative chain lengths and observation schedules for V02 and V03. A later stochastic forcing case must satisfy V01 separately.
+
 ## Implementation sequence
 
 1. Exercise the [compute interface](#compute-interface) with the [standalone consumer](#first-standalone-compute-consumer).
 2. Establish numerical references and matched native performance baselines under the [performance acceptance rule](STAGED-SUITE-ARCHITECTURE.md#performance-acceptance).
-3. Exercise one path through [math](MATH-DESIGN.md) and [physics](PHYSICS-DESIGN.md) using the public interfaces of the lower libraries.
+3. Exercise the [coupled spring chain](#first-cross-library-workload) through the public interfaces of all three libraries.
 4. Verify standalone builds, numerical correctness and sustained cost before expanding coverage.
