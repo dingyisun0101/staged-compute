@@ -251,13 +251,13 @@ Define representative workloads, comparison tolerances, a timing protocol and th
 
 ## Details for library design
 
-The [staged-compute design](COMPUTE-DESIGN.md) covers plan reuse, declaration handles and fixed logical dimensions. It also specifies when kernels can overwrite storage, how the compiler prepares instructions and how runs manage memory within the grant.
+The [staged-compute design](COMPUTE-DESIGN.md) covers plan reuse, declaration handles and fixed logical dimensions. It specifies how the compiler prepares instructions, plans storage reuse and manages memory within the grant. It also describes reusable backend blocks, failure reporting and recovery from explicit checkpoints.
 
 The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
 - **Math and physics** · Exact Rust signatures, the selection argument syntax, and how a caller specifies whether a derived definition is evaluated against current state or retained at initialization.
-- **Execution and recovery** · Diagnostics for partial progress in failed multi-step execution, checkpoint compatibility and restoration of run-specific state. Checked completion alone does not promise rollback.
+- **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
 - **Verification** · Workload sizes, representative repetition counts, native comparators, numerical comparisons, timing uncertainty and the permitted sustained performance gap.
 
 The proposed implementation sequence starts with the compute contracts, then exercises one path through math and physics before expanding coverage. This lets a small cross-library example test the interface boundaries while they are inexpensive to revise.

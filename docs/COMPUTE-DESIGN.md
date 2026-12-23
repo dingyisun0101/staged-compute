@@ -1,6 +1,6 @@
 # staged-compute design
 
-This document specifies the proposed implementation of the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). Decisions C01–C03 define the contract for plan reuse. C04–C06 describe how the planner prepares kernels, instructions and storage. The [current compute contract](CONTRACT.md) describes the existing library. The Rust sketch and acceptance checks below describe design targets.
+This document specifies the proposed implementation of the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). Decisions C01–C03 define the contract for plan reuse. C04–C06 describe how the planner prepares kernels, instructions and storage. C07–C08 cover backend execution and recovery. The [current compute contract](CONTRACT.md) describes the existing library. The Rust sketch and acceptance checks below describe design targets.
 
 ## Reusing a prepared program
 
@@ -76,3 +76,23 @@ Use a managed pool for changes in sparse occupancy, occasional scratch space, op
 For example, with a 4 GiB grant and 2.5 GiB already committed, an optional 2 GiB replica would bring simultaneous demand to 4.5 GiB. Skip the replica and use a prepared legal alternative. If no strategy can meet mandatory demand, report the resource failure. Every fallback must still honor all requirements.
 
 **Check** · Exercise both optional and mandatory demand above the grant. After warm-up, count numerical allocations across repeated steps with stable demand. The target is zero recurring allocations. Measure growth separately when demand changes.
+
+## Executing and recovering a run
+
+### C07 · Allow reusable backend execution blocks
+
+A backend can support both individual kernel calls and reusable blocks of compatible instructions. Compute chooses the dispatch granularity during preparation. Compare the block's setup cost and expected reuse with the recurring costs of dispatch, synchronization and any lost opportunities to overlap work.
+
+Compute retains control of the global schedule, dependencies, resource grant and checked completion. A block declares its inputs, outputs and storage requirements and reports completion or failure. Its internal schedule must preserve every required ordering, validation, publication and observation boundary. Split the block or dispatch individual kernels wherever the backend cannot honor those rules. The caller uses the same `execute()` and `execute_steps(n)` interface in either case.
+
+**Check** · Compare individual dispatch and a prepared block for the same operations. Verify equivalent values, ordering and failure behavior, including a delayed reader and a failure inside the block. Count preparation and dispatch separately across repeated steps.
+
+### C08 · Recover from explicit checkpoints
+
+Ordinary execution requires no per-step snapshot. On failure, report the cause, the last confirmed completed step and whether the run remains usable. For a backend block, count only steps whose completion and validation can be confirmed. That progress record does not guarantee the corresponding state is still available. If a partial write or outstanding backend work leaves state integrity uncertain, invalidate the run. Reject further execution, observation and checkpoint creation until successful restoration or replacement.
+
+At a valid completed boundary, the caller can capture an independent checkpoint. Compute captures and validates the authoritative values, completed step count, stochastic progression and other state required for continuation. Math and physics declare the numerical and physical state their algorithms require. Scientific Workflow chooses checkpoint timing, persistence and recovery policy.
+
+Restore only compatible checkpoints. Ensure that outstanding work from the failed execution cannot modify restored storage. Publish the restored state only after validation succeeds. Resume from the saved boundary, including its stochastic coordinates. A failed restore cannot make an invalid run usable.
+
+**Check** · Save a checkpoint after step 6,000. Confirm step 6,326, then inject a partial write during step 6,327 that leaves state uncertain. Verify the reported progress and invalidation. Reject an incompatible checkpoint. Restore the saved checkpoint, execute 4,000 steps and compare the result and stochastic progression at step 10,000 with an uninterrupted reference.
