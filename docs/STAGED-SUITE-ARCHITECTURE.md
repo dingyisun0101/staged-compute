@@ -251,6 +251,8 @@ Define representative workloads, comparison tolerances, a timing protocol and th
 
 ## Details for library design
 
+The [staged-compute design](COMPUTE-DESIGN.md) specifies how compatible runs share a plan, how handles resolve and when a shape change requires new preparation.
+
 The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
