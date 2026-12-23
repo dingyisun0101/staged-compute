@@ -102,6 +102,11 @@ pub enum Error {
     CheckpointSchema(&'static str),
     /// The checkpoint bytes are truncated, malformed or damaged.
     InvalidCheckpoint,
+    /// The destination could not reproduce a migration reference boundary.
+    MigrationMismatch {
+        /// Reference boundary whose full payload did not match.
+        completed_steps: u64,
+    },
     /// Consumer-defined validation failure.
     Kernel(&'static str),
     /// A host step or device batch failed. Check Run::is_valid before using state.

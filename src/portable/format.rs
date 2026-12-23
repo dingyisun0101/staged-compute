@@ -4,10 +4,11 @@ use super::{
     CheckpointSchema,
     codec::{Destination, Value},
 };
-use crate::{Checkpoint, Error, Result};
+use crate::{Checkpoint, Device, Error, Result};
 use std::{any::Any, sync::Arc};
 
 const MAGIC: &[u8] = b"staged-compute/checkpoint/v1\0";
+const MIGRATION: &[u8] = b"staged-compute/checkpoint/v2\0";
 const TRAILER: usize = size_of::<u32>();
 const STEPS: usize = size_of::<u64>();
 
@@ -49,7 +50,7 @@ fn number(out: &mut Vec<u8>, n: usize) -> Result<()> {
     Ok(())
 }
 
-fn name(out: &mut Vec<u8>, value: &str) -> Result<()> {
+pub(super) fn name(out: &mut Vec<u8>, value: &str) -> Result<()> {
     number(out, value.len())?;
     out.extend_from_slice(value.as_bytes());
     Ok(())
@@ -67,17 +68,24 @@ impl CheckpointSchema {
     /// Express dependencies in terms of named fields and logical writes.
     /// Host addresses, preparation slots and workspace assignments never
     /// enter the record. A reversed input or a changed read version matters.
-    fn header(&self) -> Result<Vec<u8>> {
+    pub(super) fn header(&self, migration: Option<(&[u8], Device, &str)>) -> Result<Vec<u8>> {
         let p = &self.plan.inner;
         if self.entries.len() != p.fields.len() + p.initializers.len() {
             return Err(Error::CheckpointSchema(
                 "missing field or initial observation",
             ));
         }
-        let mut out = MAGIC.to_vec();
+        let (mut out, provider) = match migration {
+            None => (MAGIC.to_vec(), self.plan.provider()),
+            Some((contract, _, provider)) => {
+                let mut out = MIGRATION.to_vec();
+                out.extend_from_slice(contract);
+                (out, provider)
+            }
+        };
         name(&mut out, &self.model)?;
         out.extend_from_slice(&self.revision.to_le_bytes());
-        name(&mut out, self.plan.provider())?;
+        name(&mut out, provider)?;
         number(&mut out, self.entries.len())?;
         // Stable ordinals come from keys sorted by UTF-8 bytes, independent
         // of field registration or lookup order within a plan.
@@ -112,10 +120,12 @@ impl CheckpointSchema {
         }
         number(&mut out, p.instructions.len())?;
         for (i, op) in p.instructions.iter().enumerate() {
-            out.push(match op.device() {
-                crate::Cpu => b'C',
-                crate::Gpu => b'G',
-            });
+            out.push(
+                match migration.map_or(op.device(), |(_, device, _)| device) {
+                    crate::Cpu => b'C',
+                    crate::Gpu => b'G',
+                },
+            );
             name(&mut out, op.name())?;
             operations(&mut out, op.operations())?;
             number(&mut out, op.reads().len())?;
@@ -144,10 +154,14 @@ impl CheckpointSchema {
     /// Encode a checkpoint of this preparation. The caller owns the returned
     /// bytes and decides when and where to persist them.
     pub fn export(&self, saved: &Checkpoint) -> Result<Vec<u8>> {
+        self.encode(saved, self.header(None)?)
+    }
+
+    /// Only an internally constructed header may describe this payload.
+    pub(super) fn encode(&self, saved: &Checkpoint, mut out: Vec<u8>) -> Result<Vec<u8>> {
         if !Arc::ptr_eq(&saved.plan.inner, &self.plan.inner) {
             return Err(Error::IncompatibleCheckpoint);
         }
-        let mut out = self.header()?;
         out.try_reserve_exact(self.body_size()?)
             .map_err(|_| Error::AllocationFailed)?;
         out.extend_from_slice(&saved.completed.to_le_bytes());
@@ -170,9 +184,13 @@ impl CheckpointSchema {
     /// destination plan. Consume it with [Checkpoint::into_run] or pass it to
     /// [crate::Run::restore]. The checksum detects accidents. Use trusted records.
     pub fn import(&self, bytes: &[u8]) -> Result<Checkpoint> {
-        let header = self.header()?;
+        self.decode(self.checked_body(bytes, &self.header(None)?)?)
+    }
+
+    /// Validate a record against a locally built header before any decoding.
+    pub(super) fn checked_body<'b>(&self, bytes: &'b [u8], header: &[u8]) -> Result<&'b [u8]> {
         let body = bytes
-            .strip_prefix(header.as_slice())
+            .strip_prefix(header)
             .ok_or(Error::IncompatibleCheckpoint)?;
         if body.len() != self.body_size()? {
             return Err(Error::InvalidCheckpoint);
@@ -181,6 +199,11 @@ impl CheckpointSchema {
         if crc != checksum(data).to_le_bytes() {
             return Err(Error::InvalidCheckpoint);
         }
+        Ok(&body[..body.len() - TRAILER])
+    }
+
+    /// Split only a complete checked body, using widths from local declarations.
+    pub(super) fn decode(&self, body: &[u8]) -> Result<Checkpoint> {
         let (steps, mut remaining) = body.split_at(STEPS);
         let completed = u64::from_le_bytes(steps.try_into().map_err(|_| Error::InvalidCheckpoint)?);
         let mut fields: Vec<_> = (0..self.plan.input_count()).map(|_| None).collect();

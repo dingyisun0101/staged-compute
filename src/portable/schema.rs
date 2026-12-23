@@ -50,7 +50,7 @@ pub struct CheckpointSchema {
 }
 
 /// Keys are exact UTF-8 names within one model revision.
-fn validate(name: &str) -> Result<()> {
+pub(super) fn validate(name: &str) -> Result<()> {
     if name.is_empty() || name.trim() != name || name.chars().any(char::is_control) {
         return Err(Error::CheckpointSchema("invalid checkpoint name"));
     }

@@ -62,7 +62,7 @@ pub use error::{Error, Result};
 pub use field::{Element, Field, Inputs, Source};
 pub use observe::{Measurement, Observable};
 pub use plan::{Instruction, Plan, Program};
-pub use portable::CheckpointSchema;
+pub use portable::{CheckpointSchema, MigrationSampling, MigrationSchema, VerifiedMigration};
 pub use provider::{DevicePair, PairCapability, PairFactory, PairField};
 pub use read::{ReadSet, Reader};
 pub use run::{Bindings, Checkpoint, Run};

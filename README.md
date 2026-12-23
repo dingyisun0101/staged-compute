@@ -8,7 +8,7 @@ When estimates for competing plans are incomplete, the owner can supply [represe
 
 For workloads sharing a single numerical choice, [prepare the declared sweep](docs/CONTRACT.md#one-choice-for-a-declared-sweep) before launching any case. The planner checks every grant and minimizes the projected recurring cost over the expected steps.
 
-Use a [portable checkpoint](docs/CONTRACT.md#portable-checkpoints) to resume in a newly prepared plan after restart. A versioned schema maps logical names to typed declarations. Local snapshots require no schema.
+Use a [portable checkpoint](docs/CONTRACT.md#portable-checkpoints) to resume in a newly prepared plan after restart. A versioned schema maps logical names to typed declarations. Local snapshots require no schema. To change providers, [qualify the destination](docs/CONTRACT.md#verified-migration-between-providers) against trusted reference checkpoints before importing production state.
 
 ## Try the consumer
 

@@ -251,6 +251,8 @@ Use indexed randomness exclusively. The resolved seed and logical event address 
 
 Declare the [random stream relationships](MATH-DESIGN.md#experiment-randomness) independently of resource selection. Derive streams once from the experiment seed and stable case and replicate identities. An explicit comparison group pairs the final samples bit for bit at matching replicates and logical events. Constrain the generating operation to compatible implementations before placement. Preserve the resolved seeds, purposes, sampler parameters, mapping and algorithm versions and the numerical environment alongside the experiment. A shared precision or schedule creates no pairing.
 
+For [cross-provider continuation](CONTRACT.md#verified-migration-between-providers), require the declared numerical and sampling contracts, compatible logical data, and successful bitwise replay of trusted reference boundaries on a disposable destination run. Verify each direction separately. The production checkpoint retains its own progress. No replay trial modifies an active run.
+
 ## Performance acceptance
 
 For the same amount of completed work, divide staged recurring time by native recurring time. **The target ratio is 1.00. The one-sided 95% upper confidence bound must be at most 1.10.** Apply the ceiling before rounding. Median overhead can guide development. Formal acceptance requires the bound.
@@ -285,7 +287,7 @@ The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
 - **Math and physics** · Exact Rust signatures, representation selection syntax and method-specific error and retry policies.
-- **Execution and recovery** · Concrete backend interfaces, diagnostic fields, and compatibility across providers beyond the [portable checkpoint contract](CONTRACT.md#portable-checkpoints).
+- **Execution and recovery** · Concrete backend interfaces, diagnostic fields, and recovery across mixed-device plans.
 - **Verification** · Workload sizes, native implementations, numerical tolerances and the sampling and estimation procedure for the one-sided bound.
 
 The [implementation plan](IMPLEMENTATION-PLAN.md) keeps three independent repositories with one public crate each. It starts with the compute interfaces and standalone consumers, then exercises a [coupled spring chain](IMPLEMENTATION-PLAN.md#first-cross-library-workload) through all three libraries. [Expansion requires qualification](IMPLEMENTATION-PLAN.md#validation-before-expansion) of CPU execution, GPU execution and automatic placement.

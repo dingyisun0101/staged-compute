@@ -126,4 +126,34 @@ The [value codecs](../src/portable/codec.rs) preserve binary32 and binary64 bits
 
 The [portable checks](../tests/portable.rs) cover rebinding to a different preparation, exact continuation, changed dependency versions, malformed archives and unsupported values. The [provider checks](../tests/placement.rs) also cover restoration into a rebuilt device block and rejection of an incompatible placement.
 
+## Verified migration between providers
+
+Local snapshots and v1 archives keep their original compatibility rules. To permit a provider change, opt in on both preparations with [bitwise migration](../src/portable/migration.rs). The v2 archive carries the actual source provider and device class, the numerical identity and the sampling declaration in addition to the model revision and logical schema. Each plan must use a single device class.
+
+```rust
+let source = schema.bitwise_migration("unit-chain-rk4-f64-v1", MigrationSampling::Deterministic)?;
+let start = source.export(&fixture.checkpoint()?)?;
+fixture.execute()?;
+let one = source.export(&fixture.checkpoint()?)?;
+fixture.execute_steps(64)?;
+let end = source.export(&fixture.checkpoint()?)?;
+let saved = source.export(&production.checkpoint()?)?;
+```
+
+Use an isolated, representative fixture that exercises the numerical kernels and batch sizes in production. The application can store these reference archives with its qualification evidence. Prepare the destination under its own grant and requirements. The original device need no longer be available.
+
+```rust
+let target = destination.bitwise_migration("unit-chain-rk4-f64-v1", MigrationSampling::Deterministic)?;
+let verified = target.qualify_from((Cpu, "host"), &start, &[(1, &one), (64, &end)])?;
+let mut resumed = verified.import(&saved)?.into_run()?;
+```
+
+The destination explicitly names the expected source device class and provider. Every supplied boundary must have a compatible header, exact size, valid checksum and the requested completed count. The caller supplies positive step increments. The library never takes a work request from file contents. Qualification replays the reference on a disposable run. It compares every payload bit at the start and each listed boundary, including all inputs, state fields, counters and initial observations. A mismatch, provider error or missing evidence prevents migration. A successful import restores the saved production boundary. It never publishes reference state.
+
+The returned permission covers one direction, one immutable destination plan, the exact contracts and the reference's read-only input bits. Use new evidence for a changed coupling or bound seed. Ordinary import still requires the original provider. Reverse migration requires its own successful replay. Re-exporting on the destination records its actual provider. Charge qualification to setup and periodic save costs to recurring work.
+
+The numerical identity must cover parameters and numerical conventions opaque to compute. For active indexed randomness use `MigrationSampling::Indexed(&record)` with the model owner's canonical record covering the resolved stream, event mapping, width, bounds and transform versions. The owner checks sampler eligibility and all numerical environment assumptions. Keep the same paired transform even when the consuming simulation moves. Already materialized random inputs with deterministic continuation need no further draws. Compute compares the supplied declarations exactly and cannot validate their scientific meaning.
+
+The [directional tests](../tests/migration.rs) exercise both directions, a delayed numerical difference, altered read-only inputs, incorrect source identity, incompatible sampling and damaged evidence. A finite replay supports the tested boundaries. It cannot establish equality for every trajectory or environment. Live observables and statistical quality need separate evidence. Use trusted reference data and verify its provenance.
+
 See the [executable example](../src/lib.rs), [consumer](../tests/consumer/src/main.rs) and [acceptance checks](../tests/consumer/src/tests.rs).
