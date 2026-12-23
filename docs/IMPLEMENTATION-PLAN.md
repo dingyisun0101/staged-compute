@@ -139,6 +139,8 @@ Identical inputs and starting state must reproduce the same result bits for a fi
 
 For an experiment with selectable real representations, [freeze the ordered group widths](MATH-DESIGN.md#calibration-and-replay) before executing the first run. Repeat preparation in a fresh process with a grant that admits a different preferred choice. Verify zero precision trials and compare each field separately. Reject an incompatible model revision, changed group order, revoked permission or insufficient grant. Matching widths alone do not establish bitwise replay.
 
+For [declared sweeps](CONTRACT.md#one-choice-for-a-declared-sweep), reverse the case order and check the same outcome with fixed projections. Test unequal step counts where averaging per-step costs would pick a different winner. Exclude an assignment if a single case rejects it. Verify that an empty intersection leaves precision unresolved and that a failed replay preserves the original record. Check per-case devices and compare each result using its own handles.
+
 Across configurations, compare floating-point results against tolerances declared in advance for each algorithm and observable. Preserve exact integer, logical and indexing results wherever the inputs and mapping are identical. Neither tolerances nor performance targets permit an implicit cast, a change in declared arithmetic order or a different random stream.
 
 #### Randomness and replay

@@ -96,7 +96,9 @@ Resolve stable decisions in preparation. Preserve alternatives and selection rul
 
 When eligible alternatives lack comparable estimates, [bounded setup calibration](CONTRACT.md#bounded-calibration-at-setup) can rank them using isolated representative workloads. The measured batches include recurring observations and transfers. Report the cost of calibration separately as setup. Reuse readings only for compatible declarations, providers, workloads and grants.
 
-Resolve the experiment's numerical representations once. The application or Workflow saves the [ordered assignment](MATH-DESIGN.md#calibration-and-replay) before execution and requires it on later launches. Resource changes can affect placement within the remaining constraints. If the recorded assignment is unavailable, fail preparation before executing the model. A new choice of widths requires a new experiment.
+Resolve the experiment's numerical representations once. For a [declared sweep](MATH-DESIGN.md#selecting-across-a-declared-sweep), check all workloads before choosing. Require one assignment that fits every case, honor feasible preferences and minimize total projected recurring cost over the expected work. Preserve each case's own placement and reusable plan.
+
+The application or Workflow saves the [ordered assignment](MATH-DESIGN.md#calibration-and-replay) before execution and requires it on later launches. Resource changes can affect placement within the remaining constraints. If the recorded assignment is unavailable, fail preparation before executing the model. A new choice of widths requires a new experiment.
 
 **Check** · Vary runtime residency. Confirm that all selected paths were admitted during preparation and that repeated steps do not rebuild the graph.
 
