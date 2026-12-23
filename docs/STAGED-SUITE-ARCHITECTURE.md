@@ -259,6 +259,8 @@ The [staged-compute design](COMPUTE-DESIGN.md) covers plan reuse, declaration ha
 
 The [staged-math design](MATH-DESIGN.md) specifies when derived expressions read their inputs, how Rust types encode mathematical domains and where explicit conversions are required. Axis compatibility follows declaration identity or explicit alignment. Vectors and matrices wrap a shared tensor implementation whose ordered axes determine rank.
 
+The [staged-physics design](PHYSICS-DESIGN.md) describes independent physical quantities and their composition into models. Each model selects `Dimensional` or `Dimensionless` once. Physical roles, admissibility, axis compatibility and explicit conversion rules apply in both modes.
+
 The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
