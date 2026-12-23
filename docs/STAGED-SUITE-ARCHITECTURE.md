@@ -272,4 +272,4 @@ The following details remain open within the agreed architecture.
 - **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
 - **Verification** · Workload sizes, representative repetition counts, native comparators, numerical tolerances and the timing protocol for estimating uncertainty.
 
-The proposed implementation sequence starts with the compute contracts, then exercises one path through math and physics before expanding coverage. This lets a small cross-library example test the interface boundaries while they are inexpensive to revise.
+The [implementation plan](IMPLEMENTATION-PLAN.md) keeps three independent repositories with one public crate each. It starts with the compute interfaces and standalone consumers, then exercises one path through math and physics before expanding coverage.
