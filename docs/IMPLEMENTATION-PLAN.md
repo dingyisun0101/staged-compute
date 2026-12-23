@@ -196,7 +196,13 @@ Support both forms of stochastic evolution. A discrete impulse changes momentum 
 
 The [indexed vector transition](https://github.com/dingyisun0101/staged-math/blob/78aa039a94ce7ef3c11c7b58e783a2f3df9060cd/docs/RANDOM.md#indexed-vector-transitions) publishes its next event number together with its output. The [physical checks](https://github.com/dingyisun0101/staged-physics/blob/65d7a43a31ccfd4f013c325c610b0ba35371305c/docs/STOCHASTIC.md) cover 64 steps of RK4 followed by signed impulses, and a separate isolated bath followed by impulses with a different purpose and starting counter. Both schedules matched uninterrupted final archive bytes after restart at step 19. A failed impulse preserved the preceding accepted state. A fresh consumer executed both linked examples.
 
-This evidence covers host transitions and the isolated bath substep. A complete Langevin integrator with conservative forces, resident CUDA execution of these new operations and sustained timing each need separate checks. The W01 benchmark remains deterministic.
+#### Full Langevin integration
+
+The first prescribed method is [BAOAB](https://github.com/dingyisun0101/staged-math/blob/f7bb198f4e7b090f42c2bb8e912942656da5d07a/docs/CONTRACT.md#baoab-splitting). It uses a single thermal sample per site and interval. At zero relaxation its equations reduce to velocity Verlet. There is no requirement to follow the RK4 trajectory. The [chain tests](https://github.com/dingyisun0101/staged-physics/blob/2c7af54f9c65aac6e18af0ceeed9ee44963e4f0b/tests/support/baoab.rs) matched an independent five-pass solver bitwise for both state fields and mechanical energy at all 64 boundaries. The checks include post-step impulses, counter exhaustion after thermal evolution, dimensional parameters and convergence of the undamped oscillator.
+
+The [combined example](https://github.com/dingyisun0101/staged-physics/blob/2c7af54f9c65aac6e18af0ceeed9ee44963e4f0b/examples/langevin.rs) saved at step 19 and resumed in a new host process through step 64. The library example and a fresh consumer using the linked Git revisions produced the same final bytes as uninterrupted execution. On this configuration the SHA-256 digest was `1d72267dc2d3ada9a2b9a9b18ad26c50d81afa0d53b0c1252d3051a7a6b6ee75`.
+
+These stochastic transitions currently run on the host. The [resident pair interface](../src/provider.rs) accepts two fields and one scalar of the same type. BAOAB also needs an immutable integer seed and a mutable event coordinate alongside its real fields. A separate impulse adds its own sampling state. Preserve the types and include every logical field in checkpoint and failure handling. Resident execution, equilibrium statistics and sustained timing require separate evidence. The W01 benchmark remains deterministic.
 
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 
