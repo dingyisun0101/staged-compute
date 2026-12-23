@@ -34,7 +34,10 @@ impl Program {
 
     /// Plan a live observation or capture a historical value during instantiation.
     #[must_use]
-    pub fn retain<R: Copy + Send + Sync + 'static>(mut self, measurement: &Measurement<R>) -> Self {
+    pub fn retain<R: Clone + Send + Sync + 'static>(
+        mut self,
+        measurement: &Measurement<R>,
+    ) -> Self {
         if !self.retained.iter().any(|r| &r.id == measurement.id()) {
             self.retained.push(measurement.retention());
         }
@@ -74,8 +77,14 @@ impl Program {
             } else {
                 None
             };
-            data.retained
-                .insert(item.id.clone(), Retained { slots, snapshot });
+            data.retained.insert(
+                item.id.clone(),
+                Retained {
+                    slots,
+                    snapshot,
+                    operations: item.operations.clone(),
+                },
+            );
         }
         data.lower(&self.groups)?;
         if let Some(limit) = context.limit
@@ -134,6 +143,7 @@ pub struct Instruction {
     pub(crate) reads: Box<[usize]>,
     targets: Box<[usize]>,
     pub(crate) batch: u8,
+    operations: Arc<[&'static str]>,
     pub(crate) first_output: usize,
     pub(crate) invoke: Arc<Kernel>,
 }
@@ -149,6 +159,10 @@ impl Instruction {
     /// Consumer-supplied label.
     pub fn name(&self) -> &'static str {
         self.name
+    }
+    /// Operations in the declared chain, before any fusion.
+    pub fn operations(&self) -> &[&'static str] {
+        &self.operations
     }
     /// Physical device chosen in preparation.
     pub fn device(&self) -> Device {
@@ -172,6 +186,7 @@ impl Instruction {
 pub(crate) struct Retained {
     pub(crate) slots: Box<[usize]>,
     pub(crate) snapshot: Option<usize>,
+    operations: Arc<[&'static str]>,
 }
 
 /// Fields occupy the first slots. Each output gets a distinct private version.
@@ -240,6 +255,7 @@ impl Prepared {
                     targets,
                     first_output: next,
                     batch: op.batch,
+                    operations: op.operations.clone(),
                     invoke: op.invoke.clone(),
                 };
                 next += op.outputs;
@@ -292,7 +308,7 @@ impl Plan {
         self.inner.retained.len()
     }
     /// Resolve a retained measurement to the published slots it reads.
-    pub fn retained_reads<R: Copy + Send + Sync + 'static>(
+    pub fn retained_reads<R: Clone + Send + Sync + 'static>(
         &self,
         measurement: &Measurement<R>,
     ) -> Option<&[usize]> {
@@ -300,6 +316,16 @@ impl Plan {
             .retained
             .get(measurement.id())
             .map(|r| r.slots.as_ref())
+    }
+    /// Inspect the logical operations for one retained expression.
+    pub fn retained_operations<R: Clone + Send + Sync + 'static>(
+        &self,
+        measurement: &Measurement<R>,
+    ) -> Option<&[&'static str]> {
+        self.inner
+            .retained
+            .get(measurement.id())
+            .map(|r| r.operations.as_ref())
     }
     /// Selected resident implementation or host executor.
     pub fn provider(&self) -> &'static str {

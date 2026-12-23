@@ -13,14 +13,14 @@ pub enum Device {
 
 /// A placement request. Automatic selection preserves inherited requirements and preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Selection {
+pub enum Selection<Choice = Device> {
     /// Choose among eligible implementations.
     #[default]
     Automatic,
-    /// Honor this device whenever possible and record any fallback.
-    Preferred(Device),
-    /// Reject preparation if this device cannot execute the operation.
-    Required(Device),
+    /// Honor this choice whenever possible and record any fallback.
+    Preferred(Choice),
+    /// Reject preparation when this choice is unavailable.
+    Required(Choice),
 }
 
 /// Keep every distinct request until all three scopes can be checked jointly.

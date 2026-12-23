@@ -16,6 +16,7 @@ pub(crate) struct Update {
     /// Write targets occupy this prefix of the inputs.
     pub(crate) outputs: usize,
     pub(crate) batch: u8,
+    pub(crate) operations: Arc<[&'static str]>,
     pub(crate) inputs: Vec<Arc<Descriptor>>,
     pub(crate) policies: Policies,
     pub(crate) invoke: Arc<Kernel>,
@@ -84,6 +85,18 @@ impl<T: Element> State<'_, T> {
         reads: R,
         kernel: impl for<'a> Fn(&[T], R::Slices<'a>, &mut [T]) -> Result<()> + Send + Sync + 'static,
     ) -> Result<()> {
+        self.update_chain(vec![name], reads, kernel)
+    }
+
+    /// Register one total chain with the names of all operations in evaluation order.
+    /// Only the final version publishes and intermediate results remain private.
+    pub fn update_chain<R: ReadSet>(
+        &mut self,
+        operations: Vec<&'static str>,
+        reads: R,
+        kernel: impl for<'a> Fn(&[T], R::Slices<'a>, &mut [T]) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<()> {
+        let name = *operations.last().ok_or(Error::EmptyTransition)?;
         let mut inputs = reads.dependencies().0;
         inputs.insert(0, self.field.desc.clone());
         let invoke =
@@ -102,6 +115,7 @@ impl<T: Element> State<'_, T> {
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 1,
+            operations: operations.into(),
             batch: 1,
             inputs,
             policies: self.policies.clone(),
@@ -159,6 +173,7 @@ impl<T: Element> State<'_, T> {
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 2,
+            operations: Arc::from([name]),
             batch: tile.steps.get(),
             inputs: vec![
                 self.field.desc.clone(),
@@ -205,6 +220,7 @@ impl<T: Element> State<'_, T> {
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 2,
+            operations: Arc::from([name]),
             batch: 1,
             inputs,
             policies: self.policies.combined(&other.policies),
@@ -227,15 +243,45 @@ pub trait Targets: private::Sealed {
     fn open(self, draft: &Draft) -> Self::Handles<'_>;
 }
 
-impl<T: Element> private::Sealed for &mut Field<T> {}
-impl<T: Element> Targets for &mut Field<T> {
-    type Handles<'a> = State<'a, T>;
+/// A consumer-owned wrapper around one writable field. Only the borrowed field
+/// receives write authority. Metadata can preserve role or axis information.
+pub trait Target {
+    /// Stored value type.
+    type Value: Element;
+    /// Owned declaration information required by the scoped handle.
+    type Metadata;
+    /// Write handle valid only within the transition.
+    type Handle<'a>;
+    /// Select the field represented by this declaration.
+    fn target(&mut self) -> (&mut Field<Self::Value>, Self::Metadata);
+    /// Wrap scoped authority without extending its lifetime.
+    fn scoped(state: State<'_, Self::Value>, metadata: Self::Metadata) -> Self::Handle<'_>;
+}
+
+impl<T: Element> Target for Field<T> {
+    type Value = T;
+    type Metadata = ();
+    type Handle<'a> = State<'a, T>;
+    fn target(&mut self) -> (&mut Field<T>, ()) {
+        (self, ())
+    }
+    fn scoped(state: State<'_, T>, (): ()) -> State<'_, T> {
+        state
+    }
+}
+impl<T: Target> private::Sealed for &mut T {}
+impl<T: Target> Targets for &mut T {
+    type Handles<'a> = T::Handle<'a>;
     fn open(self, draft: &Draft) -> Self::Handles<'_> {
-        State {
-            field: self.read_handle(),
-            draft,
-            policies: Policies::default(),
-        }
+        let (field, metadata) = self.target();
+        T::scoped(
+            State {
+                field: field.read_handle(),
+                draft,
+                policies: Policies::default(),
+            },
+            metadata,
+        )
     }
 }
 

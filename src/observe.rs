@@ -18,12 +18,13 @@ pub(crate) struct Retention {
     pub(crate) initial: Option<Arc<Initializer>>,
     pub(crate) capability: Option<Id>,
     pub(crate) bytes: usize,
+    pub(crate) operations: Arc<[&'static str]>,
 }
 
 /// Read-only result over declared fields. A live measurement reads the current completed state.
 /// Keep kernels pure so extra observations cannot affect a later execution.
 #[derive(Clone)]
-pub struct Measurement<R: Copy + Send + Sync + 'static> {
+pub struct Measurement<R: Clone + Send + Sync + 'static> {
     id: Id,
     name: &'static str,
     inputs: Arc<[Arc<Descriptor>]>,
@@ -31,6 +32,8 @@ pub struct Measurement<R: Copy + Send + Sync + 'static> {
     invariant: std::marker::PhantomData<fn(R) -> R>,
     capability: Option<Id>,
     initial: bool,
+    bytes: usize,
+    operations: Arc<[&'static str]>,
 }
 
 impl<R: Copy + Send + Sync + 'static> Measurement<R> {
@@ -48,7 +51,51 @@ impl<R: Copy + Send + Sync + 'static> Measurement<R> {
             invariant: std::marker::PhantomData,
             capability: None,
             initial: false,
+            operations: Arc::from([name]),
+            bytes: size_of::<R>(),
         }
+    }
+}
+
+impl<T: Element> Measurement<Vec<T>> {
+    /// Declare an owned result of fixed length. The run provides a fresh output
+    /// slice and charges its full payload when an initial snapshot is retained.
+    pub fn array<S: ReadSet>(
+        name: &'static str,
+        reads: S,
+        len: usize,
+        fill: impl for<'a> Fn(S::Slices<'a>, &mut [T]) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let bytes = std::alloc::Layout::array::<T>(len)
+            .map_err(|_| Error::SizeOverflow)?
+            .size();
+        Ok(Self {
+            id: Id::new(),
+            name,
+            inputs: reads.dependencies().0.into(),
+            evaluate: Arc::new(move |frame| {
+                let mut out = Vec::new();
+                out.try_reserve_exact(len)
+                    .map_err(|_| Error::AllocationFailed)?;
+                out.resize(len, T::default());
+                fill(S::decode(frame), &mut out)?;
+                Ok(out)
+            }),
+            invariant: std::marker::PhantomData,
+            capability: None,
+            initial: false,
+            bytes,
+            operations: Arc::from([name]),
+        })
+    }
+}
+
+impl<R: Clone + Send + Sync + 'static> Measurement<R> {
+    /// Record logical operations in evaluation order even when one kernel executes them.
+    #[must_use]
+    pub fn with_operations(mut self, operations: impl Into<Arc<[&'static str]>>) -> Self {
+        self.operations = operations.into();
+        self
     }
 
     /// Create a separate measurement evaluated once per instance, before its first step.
@@ -78,7 +125,8 @@ impl<R: Copy + Send + Sync + 'static> Measurement<R> {
             inputs: self.inputs.clone(),
             initial,
             capability: self.capability.clone(),
-            bytes: if self.initial { size_of::<R>() } else { 0 },
+            operations: self.operations.clone(),
+            bytes: if self.initial { self.bytes } else { 0 },
         }
     }
 }
@@ -121,8 +169,8 @@ impl<T: Element> Observable for Field<T> {
     }
 }
 
-impl<R: Copy + Send + Sync + 'static> private::Sealed for Measurement<R> {}
-impl<R: Copy + Send + Sync + 'static> Observable for Measurement<R> {
+impl<R: Clone + Send + Sync + 'static> private::Sealed for Measurement<R> {}
+impl<R: Clone + Send + Sync + 'static> Observable for Measurement<R> {
     type Output = R;
     fn observe_from(&self, run: &Run) -> Result<R> {
         run.check_valid()?;
@@ -131,9 +179,10 @@ impl<R: Copy + Send + Sync + 'static> Observable for Measurement<R> {
             let index = prepared
                 .and_then(|r| r.snapshot)
                 .ok_or(Error::NotRetained)?;
-            return Ok(*run.initial[index]
+            return Ok(run.initial[index]
                 .downcast_ref::<R>()
-                .expect("measurement identity preserves output type"));
+                .expect("measurement identity preserves output type")
+                .clone());
         }
         if let Some(block) = &run.resident {
             if prepared.is_none() {
@@ -142,7 +191,7 @@ impl<R: Copy + Send + Sync + 'static> Observable for Measurement<R> {
             return block
                 .reduce()?
                 .downcast_ref::<R>()
-                .copied()
+                .cloned()
                 .ok_or(Error::IncompatibleProvider);
         }
         // A new live observation may be bound at the boundary if all inputs survived.
