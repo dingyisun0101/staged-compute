@@ -6,6 +6,8 @@ This refactor branch supports synchronous host execution, optional parallel tile
 
 When estimates for competing plans are incomplete, the owner can supply [representative workloads for bounded setup calibration](docs/CONTRACT.md#bounded-calibration-at-setup). The planner can reuse those measurements across preparations in the same configured context.
 
+For workloads sharing a single numerical choice, [prepare the declared sweep](docs/CONTRACT.md#one-choice-for-a-declared-sweep) before launching any case. The planner checks every grant and minimizes the projected recurring cost over the expected steps.
+
 ## Try the consumer
 
 Use the pinned Rust 1.100.1 toolchain from this directory.

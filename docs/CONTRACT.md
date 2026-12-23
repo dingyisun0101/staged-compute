@@ -32,6 +32,17 @@ Use `try_prepare_alternatives` when a candidate can fail during declaration. Pas
 
 Use the winner's typed declaration handles for binding and observation. The plan makes no selection during instantiation or execution. A mismatched binding remains an error. The [alternative tests](../tests/alternatives.rs) use synthetic estimates to check admission, selection and replay. They establish no hardware performance ranking.
 
+### One choice for a declared sweep
+
+Use [`prepare_sweep`](../src/sweep.rs) when a finite set of independent workloads must share one key. Each `SweepCase::new(choices, &context, steps)` has its own grant and a positive expected step count. Count all repetitions at the same cost per step. Supply the same unique keys in the same tie-breaking order for each case. Each entry is a key paired with a `Result<&Program>`. Represent an unavailable specialization with its declaration error.
+
+1. Prepare each allowed alternative under each case's grant. Exclude a key from the whole sweep if it fails anywhere. When none survive, report the first failed case per key. Multi-case failures carry a zero-based case index.
+2. Apply preferences among the common keys. Compare device preferences separately in each case. A feasible preference cannot be traded away for a faster total. Conflicting preferences fail before trials.
+3. The estimator receives the case index, key and prepared plan. If estimates for competing keys are incomplete in one case, [calibrate](#bounded-calibration-at-setup) every contender in that case using its own context. Cases with complete projections need no trials. Calibration limits apply per case. Include observations and transfers at the expected cadence in each case.
+4. Minimize the sum of each case's picoseconds per step multiplied by its expected steps. Use checked integer arithmetic and retain key declaration order for exact ties. Setup contributes zero to this score. Overflow returns `SizeOverflow`.
+
+`SweepResolution` gives the shared key, total recurring picoseconds and prepared case results in input order. The total is absent when a single eligible choice lacks a complete estimate. An assessment can carry a local success without an estimate when another workload excludes its key. Each plan can have its own placement and is reusable independently. No execution step consults the sweep. The [sweep tests](../tests/sweep.rs) compare weighted choices, admission failures, cached trials and exact ties. The score estimates aggregate work across cases. Concurrent dispatch and scheduling remain application responsibilities.
+
 ### Bounded calibration at setup
 
 When at least two plans survive requirements and feasible preferences and any of them lacks a comparable estimate, measure **all remaining contenders** on a common basis. This avoids ranking one supplied projection against a different timing protocol. Complete projections win without trials. A unique feasible winner needs no estimate. An excluded plan never runs a trial.

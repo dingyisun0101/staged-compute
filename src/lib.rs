@@ -43,6 +43,7 @@ mod plan;
 mod provider;
 mod read;
 mod run;
+mod sweep;
 mod transition;
 
 #[cfg(test)]
@@ -63,4 +64,5 @@ pub use plan::{Instruction, Plan, Program};
 pub use provider::{DevicePair, PairCapability, PairFactory, PairField};
 pub use read::{ReadSet, Reader};
 pub use run::{Bindings, Checkpoint, Run};
+pub use sweep::{SweepCase, SweepResolution, prepare_sweep};
 pub use transition::{State, Target, TargetScope, Targets, Tile, Transition};

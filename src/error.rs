@@ -40,6 +40,19 @@ pub enum Error {
     },
     /// More than one alternative used the same selection key.
     DuplicateAlternative,
+    /// A sweep must contain at least one workload.
+    EmptySweep,
+    /// The expected number of steps in a workload must be positive.
+    ZeroSweepSteps,
+    /// The case uses a different list or order of alternative keys.
+    InconsistentAlternatives,
+    /// One case in a multi-case preparation failed.
+    SweepCase {
+        /// Zero-based index in the declared sweep.
+        index: usize,
+        /// The original failure at this case.
+        cause: Box<Error>,
+    },
     /// No enabled candidate matches the requested key.
     NoAlternative,
     /// All offered alternatives failed, in declaration order.
@@ -108,6 +121,7 @@ impl fmt::Display for Error {
                 f,
                 "{operation} failed after {completed_steps} completed steps: {cause}"
             ),
+            Self::SweepCase { index, cause } => write!(f, "sweep case {index}: {cause}"),
             Self::Kernel(message) => f.write_str(message),
             other => write!(f, "{other:?}"),
         }

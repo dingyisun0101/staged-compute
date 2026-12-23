@@ -2,8 +2,8 @@
 //! computation. Keys identify numerical contracts, never cast instructions.
 
 use crate::{
-    CalibrationReport, CostSource, Error, ExecutionContext, Fallback, Plan, Program, Result,
-    Selection,
+    CalibrationReport, CostSource, ExecutionContext, Fallback, Plan, Program, Result, Selection,
+    SweepCase, prepare_sweep,
 };
 
 /// Preparation outcome for one explicitly admitted alternative.
@@ -32,15 +32,6 @@ pub struct Resolution<K> {
     pub unmet_preference: Option<K>,
     /// Setup work performed when complete projections were unavailable.
     pub calibration: Option<CalibrationReport>,
-}
-
-/// Compare device requests by the request itself. The reason for missing it
-/// and the selected alternative's implementation name do not affect priority.
-fn includes(all: &[Fallback], subset: &[Fallback]) -> bool {
-    subset.iter().all(|b| {
-        all.iter()
-            .any(|a| a.requested == b.requested && a.scope == b.scope)
-    })
 }
 
 impl ExecutionContext {
@@ -80,119 +71,11 @@ impl ExecutionContext {
         choices: impl IntoIterator<Item = (K, Result<&'a Program>)>,
         recurring_ps: impl Fn(K, &Plan) -> C,
     ) -> Result<Resolution<K>> {
-        let choices: Vec<_> = choices.into_iter().collect();
-        if choices
-            .iter()
-            .enumerate()
-            .any(|(i, (key, _))| choices[..i].iter().any(|(other, _)| key == other))
-        {
-            return Err(Error::DuplicateAlternative);
-        }
-        let preferred = match policy {
-            Selection::Preferred(k) => Some(k),
-            _ => None,
-        };
-        let mut assessments = Vec::new();
-        let mut viable = Vec::new();
-        for (key, program) in choices {
-            if matches!(policy, Selection::Required(k) if k != key) {
-                continue;
-            }
-            match program.and_then(|p| Ok((p.prepare(self)?, p.fixture.as_ref()))) {
-                Ok((plan, fixture)) => {
-                    let cost = recurring_ps(key, &plan).into();
-                    let index = assessments.len();
-                    assessments.push(Assessment {
-                        choice: key,
-                        recurring_ps: Ok(cost),
-                        source: cost.map(|_| CostSource::Projected),
-                        fallbacks: plan.fallbacks().to_vec(),
-                    });
-                    viable.push((index, plan, fixture));
-                }
-                Err(reason) => assessments.push(Assessment {
-                    choice: key,
-                    recurring_ps: Err(reason),
-                    source: None,
-                    fallbacks: Vec::new(),
-                }),
-            }
-        }
-        if viable.is_empty() {
-            return match assessments.len() {
-                0 => Err(Error::NoAlternative),
-                1 => Err(assessments.remove(0).recurring_ps.unwrap_err()),
-                _ => Err(Error::RejectedAlternatives(
-                    assessments
-                        .into_iter()
-                        .map(|a| a.recurring_ps.unwrap_err())
-                        .collect(),
-                )),
-            };
-        }
-        // A candidate must honor every preference that any admitted candidate
-        // can satisfy. If none does, the owner must resolve the actual conflict.
-        let eligible = |index: usize| {
-            let a = &assessments[index];
-            viable.iter().all(|(j, _, _)| {
-                let b = &assessments[*j];
-                (preferred != Some(b.choice) || preferred == Some(a.choice))
-                    && includes(&b.fallbacks, &a.fallbacks)
-            })
-        };
-        let contenders: Vec<usize> = viable
-            .iter()
-            .enumerate()
-            .filter(|(_, (i, _, _))| eligible(*i))
-            .map(|(index, _)| index)
-            .collect();
-        if contenders.is_empty() {
-            return Err(Error::ConflictingPreferences);
-        }
-        let mut calibration = None;
-        if contenders.len() > 1
-            && contenders
-                .iter()
-                .any(|&i| matches!(assessments[viable[i].0].recurring_ps, Ok(None)))
-        {
-            let config = self
-                .calibration
-                .as_ref()
-                .ok_or(Error::MissingCostEvidence)?;
-            let trials = contenders
-                .iter()
-                .map(|&i| {
-                    let (_, plan, fixture) = &viable[i];
-                    Ok((fixture.ok_or(Error::MissingCostEvidence)?, plan))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let (report, costs) = config.compare(&trials)?;
-            calibration = Some(report);
-            for (&i, (cost, source)) in contenders.iter().zip(costs) {
-                let assessment = &mut assessments[viable[i].0];
-                assessment.recurring_ps = Ok(Some(cost));
-                assessment.source = Some(source);
-            }
-        }
-        let index = contenders
-            .into_iter()
-            .min_by_key(|&i| {
-                assessments[viable[i].0]
-                    .recurring_ps
-                    .as_ref()
-                    .ok()
-                    .copied()
-                    .flatten()
-            })
-            .ok_or(Error::ConflictingPreferences)?;
-        let (winner, plan, _) = viable.swap_remove(index);
-        let choice = assessments[winner].choice;
-        Ok(Resolution {
-            choice,
-            plan,
-            assessments,
-            calibration,
-            unmet_preference: preferred.filter(|key| *key != choice),
-        })
+        let mut sweep = prepare_sweep(
+            policy,
+            [SweepCase::new(choices, self, 1)],
+            |_, key, plan| recurring_ps(key, plan),
+        )?;
+        Ok(sweep.cases.remove(0))
     }
 }

@@ -123,6 +123,16 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
         prefer_gpu.prepare_alternatives(Preferred("host only"), choices, |_, _| 10),
         Err(Error::ConflictingPreferences)
     ));
+    // The preference applies per case. Honoring it in one workload cannot
+    // offset missing it in another workload with a different implementation.
+    let sweep = [
+        SweepCase::new([(1, Ok(&program)), (2, Ok(&incompatible))], &prefer_gpu, 1),
+        SweepCase::new([(1, Ok(&incompatible)), (2, Ok(&program))], &prefer_gpu, 99),
+    ];
+    assert!(matches!(
+        prepare_sweep(Automatic, sweep, |_, _, _| -> u128 { panic!() }),
+        Err(Error::ConflictingPreferences)
+    ));
     let incompatible = program.retain(&other);
     assert!(matches!(
         incompatible.prepare(&context.select_device(Required(Gpu))),
