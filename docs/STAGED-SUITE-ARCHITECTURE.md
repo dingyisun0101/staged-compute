@@ -267,7 +267,7 @@ Define representative workloads, numerical tolerances and a timing protocol that
 
 The [staged-compute design](COMPUTE-DESIGN.md) covers plan reuse, declaration handles and fixed logical dimensions. It specifies how the compiler prepares instructions, plans storage reuse and manages memory within the grant. It also describes reusable backend blocks, failure reporting and recovery from explicit checkpoints.
 
-The [staged-math design](MATH-DESIGN.md) specifies when derived expressions read their inputs, how Rust types encode mathematical domains and where explicit conversions are required. Axis compatibility follows declaration identity or explicit alignment. Vectors and matrices wrap a shared tensor implementation whose ordered axes determine rank.
+The [staged-math design](MATH-DESIGN.md) specifies when derived expressions read their inputs, how Rust types encode mathematical domains and where explicit conversions are required. A joint plan may select only [complete combinations of real widths](MATH-DESIGN.md#explicit-combinations-for-a-joint-plan) authorized by the caller. Axis compatibility follows declaration identity or explicit alignment. Vectors and matrices wrap a shared tensor implementation whose ordered axes determine rank.
 
 The [staged-physics design](PHYSICS-DESIGN.md) describes independent physical quantities and their composition into models. Each model selects `Dimensional` or `Dimensionless` once. Physical roles, admissibility, axis compatibility and explicit conversion rules apply in both modes. Interactions supply independent contributions. Prescribed and adaptive methods turn continuous dynamics into transitions that can compose with explicit discrete rules.
 
