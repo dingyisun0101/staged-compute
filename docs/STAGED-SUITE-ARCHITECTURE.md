@@ -12,6 +12,8 @@ This specification describes the target architecture. Each check is an acceptanc
 
 Scientific notation can hide the cost of intermediate values, memory traffic and synchronization. A reusable plan should expose dependencies, data lifetimes and opportunities for reuse across library boundaries. The library that owns a scientific rule defines which transformations preserve it. The planner chooses among the permitted implementations.
 
+**No implicit casts anywhere in the suite.** Every domain inclusion or numerical type conversion requires an explicit operation, even when exact or widening. Preparation may select the first representation of an unbound value. A selection policy, device transfer, provider or optimization can never authorize a cast.
+
 | Owner | Responsibility |
 | --- | --- |
 | Scientific application | Defines the model, parameters, required observations and scientific acceptance conditions. |
@@ -69,6 +71,8 @@ Ordinary deferred handles support expression construction. An explicit transitio
 ### F06 · Observe without advancing state
 
 Authoritative state is observable at successful execution boundaries. A derived measurement can be requested later if its dependencies are available. Measurements declared before preparation can influence planning. Retain any transient value that must remain accessible and cannot be reconstructed. A live expression evaluated today cannot recover yesterday's value without the necessary historical data.
+
+Derived expressions follow the current state by default. An explicit `.at_initialization()` retains the result for each run at its initial boundary. The choice is independent of destination identity.
 
 Observation preserves authoritative values, step count and stochastic coordinates. It must not silently replay past transitions. Scientific Workflow determines when results are requested and recorded.
 
@@ -203,7 +207,7 @@ Keep the best admissible plan found and the reasons for its choices. A bounded s
 
 ### T07 · Maintain coherent representations of a version
 
-One logical value may have several physical encodings, layouts or device copies. Retain a copy only when the expected benefit justifies its storage within the resource grant. Every physical allocation participates in accounting. Derived copies carry no independent authority to mutate the value. A layout change cannot authorize a precision change.
+One logical value may have several physical encodings, layouts or device copies. Retain a copy only when the expected benefit justifies its storage within the resource grant. Every physical allocation participates in accounting. Derived copies carry no independent authority to mutate the value. Each copy preserves the bound numerical type. An explicit conversion produces a distinct logical result.
 
 After a write, a copy of the older version may still serve a pending old read. It cannot supply the new version. Refresh, replace or discard stale copies according to the lifetime plan.
 
@@ -253,10 +257,12 @@ Define representative workloads, comparison tolerances, a timing protocol and th
 
 The [staged-compute design](COMPUTE-DESIGN.md) covers plan reuse, declaration handles and fixed logical dimensions. It specifies how the compiler prepares instructions, plans storage reuse and manages memory within the grant. It also describes reusable backend blocks, failure reporting and recovery from explicit checkpoints.
 
+The [staged-math design](MATH-DESIGN.md) specifies when derived expressions read their inputs, how Rust types encode mathematical domains and where explicit conversions are required.
+
 The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
-- **Math and physics** · Exact Rust signatures, the selection argument syntax, and how a caller specifies whether a derived definition is evaluated against current state or retained at initialization.
+- **Math and physics** · Exact Rust signatures, selection argument syntax and the interface for declaring physical state and evolution.
 - **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
 - **Verification** · Workload sizes, representative repetition counts, native comparators, numerical comparisons, timing uncertainty and the permitted sustained performance gap.
 
