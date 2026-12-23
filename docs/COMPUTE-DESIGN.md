@@ -16,7 +16,7 @@ let updated = first.observe(&x)?;
 let initial = second.observe(&x)?;
 ```
 
-Here `x` names an authoritative quantity included in the program. Advancing the first run leaves the second at its own initial value.
+Here `x` names an authoritative quantity included in the program. Advancing the first run leaves the second at its own initial value. The [compute interface](IMPLEMENTATION-PLAN.md#compute-interface) shows how to bind inputs before preparation, reuse or transfer them at instantiation and discover state from transition writes.
 
 ### C01 · Bind numerical inputs at instantiation
 

@@ -34,9 +34,58 @@ Exercise minimal capabilities in isolation. For example, a native scalar math co
 
 **Check** · Build minimal consumers separately from feature-rich consumers and inspect their active dependency graphs. Test supported feature combinations and enforce module dependency directions. Run Workflow integration separately so its dependencies cannot mask a missing standalone dependency or become a prerequisite for the minimal checks.
 
+## Compute interface
+
+The following Rust sketch illustrates the proposed [compute contract](COMPUTE-DESIGN.md). Here `evolution` declares writes to `x` and `y`. The model has already defined `initial_energy` with `.at_initialization()`.
+
+```rust
+let mut inputs = Inputs::new();
+inputs.bind(&x, initial_x)?;
+inputs.bind(&y, initial_y)?;
+
+let program = Program::declare()
+    .transition(evolution)
+    .retain(&initial_energy);
+let plan = program.prepare(&context)?;
+
+let mut first = plan.instantiate(&inputs)?;
+let second = plan.instantiate(&inputs)?;
+let third = plan.instantiate(inputs)?;
+
+first.execute()?;
+let updated = first.observe(&x)?;
+let original = second.observe(&x)?;
+let baseline = third.observe(&initial_energy)?;
+```
+
+### I01 · Assemble inputs independently of preparation
+
+`Inputs::new()` creates a collection keyed by declaration identity. Each `bind` associates a source with its original handle. Callers can assemble the collection before a plan exists. Instantiation resolves the bindings to the selected plan's slots and checks completeness, structure and numerical compatibility. Binding never inserts an implicit cast.
+
+**Check** · Assemble inputs before preparation. Instantiate two compatible plans with different slot orders from the same collection. Verify that both read the intended values. Reject a missing required binding or a mismatched representation before exposing a run.
+
+### I02 · Accept borrowed and owned collections through instantiate
+
+| Call | Ownership and storage |
+| --- | --- |
+| `plan.instantiate(&inputs)?` | Preserve the collection for further use. Each run owns independent mutable state. |
+| `plan.instantiate(inputs)?` | Consume the collection. The planner may reuse compatible storage when ownership, layout and resource constraints permit. |
+
+Neither form leaves a run borrowing the collection. Moving the collection permits allocation reuse without guaranteeing it. Both forms apply the same validation rules.
+
+**Check** · Borrow twice, then move the collection as in the sketch. Advance the first run after the move. Verify that the other runs still have their initial values and that the first run can continue independently.
+
+### I03 · Discover program state from transition writes
+
+During preparation, collect the authoritative targets declared by the attached transitions and follow their read dependencies. An update remains required even when nobody observes its result. Read access alone grants no write authority. Callers need no second registration of the write targets.
+
+`retain` keeps an additional quantity available. The quantity's definition controls when it reads its dependencies. In the sketch, `.at_initialization()` fixes the evaluation time. The prepared plan exposes its resolved state, dependencies and explicit retentions for inspection. Repeated execution uses the resolved slots.
+
+**Check** · Inspect a plan with two coupled write targets, a shared read-only input and a retained initial measurement. Verify that both targets appear as state, the input resolves once and retention grants no write access. Advance the run and check that the retained initial measurement remains unchanged.
+
 ## Implementation sequence
 
-1. Specify the concrete [compute interfaces](COMPUTE-DESIGN.md) and the smallest standalone consumer that exercises them.
+1. Specify the [compute interface](#compute-interface) and the smallest standalone consumer that exercises it.
 2. Establish numerical references and matched native performance baselines under the [performance acceptance rule](STAGED-SUITE-ARCHITECTURE.md#performance-acceptance).
 3. Exercise one path through [math](MATH-DESIGN.md) and [physics](PHYSICS-DESIGN.md) using the public interfaces of the lower libraries.
 4. Verify standalone builds, numerical correctness and sustained cost before expanding coverage.
