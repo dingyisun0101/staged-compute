@@ -251,7 +251,7 @@ Define representative workloads, comparison tolerances, a timing protocol and th
 
 ## Details for library design
 
-The [staged-compute design](COMPUTE-DESIGN.md) specifies how compatible runs share a plan, how handles resolve and when a shape change requires new preparation.
+The [staged-compute design](COMPUTE-DESIGN.md) covers plan reuse, declaration handles and fixed logical dimensions. It also specifies when kernels can overwrite storage, how the compiler prepares instructions and how runs manage memory within the grant.
 
 The following details remain open within the agreed architecture.
 

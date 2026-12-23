@@ -1,6 +1,6 @@
 # staged-compute design
 
-This document specifies the proposed implementation of the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). Decisions C01–C03 define the contract for plan reuse. The [current compute contract](CONTRACT.md) describes the existing library. The Rust sketch and acceptance checks below describe design targets.
+This document specifies the proposed implementation of the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). Decisions C01–C03 define the contract for plan reuse. C04–C06 describe how the planner prepares kernels, instructions and storage. The [current compute contract](CONTRACT.md) describes the existing library. The Rust sketch and acceptance checks below describe design targets.
 
 ## Reusing a prepared program
 
@@ -48,3 +48,31 @@ Every logical axis has an exact extent when preparation completes. A change in r
 Fixed logical dimensions do not fix the number of stored entries, require a particular device layout or guarantee a constant physical allocation size. All physical representations remain subject to the resource grant.
 
 **Check** · Exercise the changes above. Reject a shape mismatch before numerical execution, even when the total element count matches.
+
+## Preparing execution and storage
+
+### C04 · Let providers declare in-place kernels
+
+A provider may declare an in-place implementation and specify which input and output regions can share storage for each supported representation and layout. The planner alone chooses whether to use it. `ThisObject` can advance an identity using fresh storage. `NewObject` can receive storage from a temporary whose last use is complete.
+
+Before permitting an overwrite, account for every alias, pending reader and retained version. Preserve the kernel's input dependencies and the validation and publication rules for the entire output group. Use separate output storage when an overwrite could expose a partial update or destroy a value still required on failure. Among legal choices, reuse storage when it improves projected workload cost.
+
+**Check** · Compare separate and in-place execution. Delay a reader of the old version through an alias and verify that its input survives. Fail validation of one coupled output and verify that no member of the group is published.
+
+### C05 · Lower the logical graph to executable instructions
+
+The logical tables preserve operation meanings, versions, effects, constraints, dependencies and alternatives. During preparation, the compiler lowers them to compact instructions for kernel calls, transfers, synchronization, selection among prepared alternatives, validation and publication.
+
+Instructions reference the prepared schedule and address storage by slot. Each run binds those slots to its own allocations. Keep a separate mapping from instructions back to declarations for diagnostics, including fused operations. Repeated steps execute the instructions without traversing the logical graph or rediscovering eligible kernels.
+
+**Check** · Execute the same plan in two runs with distinct storage. Trace a fused instruction to its source operations and verify that repeated steps perform no graph construction or provider search.
+
+### C06 · Plan predictable storage and manage variable demand
+
+During preparation, use lifetimes to plan authoritative state, reusable intermediates and ordinary workspaces. Establish that the grant can support at least one legal strategy, including its required workspace. Account for any variable requirements using declared bounds or explicit admission checks when the demand becomes known. Instantiate the predictable storage once per run.
+
+Use a managed pool for changes in sparse occupancy, occasional scratch space, optional layouts and device replicas. Track reserved capacity, physical allocations and occupied entries separately. A reservation alone cannot guarantee allocation. The grant covers the resources managed by compute.
+
+For example, with a 4 GiB grant and 2.5 GiB already committed, an optional 2 GiB replica would bring simultaneous demand to 4.5 GiB. Skip the replica and use a prepared legal alternative. If no strategy can meet mandatory demand, report the resource failure. Every fallback must still honor all requirements.
+
+**Check** · Exercise both optional and mandatory demand above the grant. After warm-up, count numerical allocations across repeated steps with stable demand. The target is zero recurring allocations. Measure growth separately when demand changes.
