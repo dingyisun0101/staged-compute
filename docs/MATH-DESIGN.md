@@ -35,24 +35,37 @@ Preparation resolves the numerical representation of each unbound value under it
 
 ### M03 · Require explicit conversions
 
-The suite never inserts a type cast. This includes exact widening, signedness changes, narrowing and canonical mathematical inclusions. A caller adding an integer to a real must first request the inclusion.
+The suite never inserts a type cast. This includes exact widening, signedness changes, narrowing and canonical mathematical inclusions.
+
+| Method | Effect |
+| --- | --- |
+| `select_representation(...)` | Set the selection policy for the first binding of an unbound value. |
+| `into_domain::<D>()` | Convert the expression's value to mathematical domain `D`. |
+| `into_representation::<R>()` | Convert the expression's value to numerical representation `R` within its domain. |
+
+To add an integer to a real, explicitly convert the integer to `Real` first. Both operations can share one chain.
 
 ```rust
 let x = Scalar::<Real>::declare()?;
 let n = Scalar::<Integer>::declare()?;
 
-let n_real = (&n)
+let y = (&n)
     .result_in(NewObject)
-    .embed_into::<Real>()
-    .finish()?;
-
-let y = (&x)
-    .result_in(NewObject)
-    .scalar_addition(&n_real)
+    .into_domain::<Real>()
+    .scalar_addition(&x)
     .finish()?;
 ```
 
-The inclusion declares a new result. It leaves n unchanged and grants no permission to round an unrepresentable integer or change the bound width of x. A conversion that can lose information must state the permitted loss explicitly.
+If `x` is bound to `f32`, creating an `f64` result requires a representation conversion. Both values still belong to `Real`.
+
+```rust
+let x_wide = (&x)
+    .result_in(NewObject)
+    .into_representation::<f64>()
+    .finish()?;
+```
+
+Both `into_*` methods consume the expression builder. The borrowed sources `n` and `x` keep their original types and values. Any permitted information loss requires separate, explicit authorization.
 
 | Situation | Required behavior |
 | --- | --- |
@@ -64,4 +77,4 @@ The inclusion declares a new result. It leaves n unchanged and grants no permiss
 
 Reject incompatible types at the earliest point where the mismatch is known. The compiler may fuse a declared conversion into a consumer when the conversion's checks, result and failure behavior are preserved. The logical conversion remains visible in the plan.
 
-**Check** · Reject direct integer and real addition, implicit `f32` to `f64` widening and implicit narrowing under every selection policy. Verify that the explicit inclusion succeeds for 42 and rejects 16,777,217 when exact representation in `f32` is required. Compare fused and separate paths for both outcomes.
+**Check** · Reject direct integer and real addition, implicit `f32` to `f64` widening and implicit narrowing under every selection policy. Verify that explicit widening preserves the value and leaves the source bound to `f32`. Verify that the explicit inclusion succeeds for 42 and rejects 16,777,217 when exact representation in `f32` is required. Compare fused and separate paths for both outcomes.
