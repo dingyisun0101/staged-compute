@@ -59,4 +59,4 @@ pub use plan::{Instruction, Plan, Program};
 pub use provider::{DevicePair, PairCapability, PairFactory, PairField};
 pub use read::{ReadSet, Reader};
 pub use run::{Bindings, Checkpoint, Run};
-pub use transition::{State, Target, Targets, Tile, Transition};
+pub use transition::{State, Target, TargetScope, Targets, Tile, Transition};

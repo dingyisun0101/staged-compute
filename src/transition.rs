@@ -243,45 +243,42 @@ pub trait Targets: private::Sealed {
     fn open(self, draft: &Draft) -> Self::Handles<'_>;
 }
 
-/// A consumer-owned wrapper around one writable field. Only the borrowed field
-/// receives write authority. Metadata can preserve role or axis information.
+/// Single-use authority to bind a field inside a transition. Only the
+/// declaration machinery can create a scope.
+pub struct TargetScope<'a>(&'a Draft);
+
+impl<'a> TargetScope<'a> {
+    /// Borrow one mutable field and open its temporary state.
+    pub fn bind<T: Element>(self, field: &mut Field<T>) -> State<'a, T> {
+        State {
+            field: field.read_handle(),
+            draft: self.0,
+            policies: Policies::default(),
+        }
+    }
+}
+
+/// A consumer-owned declaration that opens one field for writing. Wrap the
+/// state together with its own metadata without exposing the underlying
+/// mutable field to callers.
 pub trait Target {
-    /// Stored value type.
-    type Value: Element;
-    /// Owned declaration information required by the scoped handle.
-    type Metadata;
     /// Write handle valid only within the transition.
     type Handle<'a>;
-    /// Select the field represented by this declaration.
-    fn target(&mut self) -> (&mut Field<Self::Value>, Self::Metadata);
-    /// Wrap scoped authority without extending its lifetime.
-    fn scoped(state: State<'_, Self::Value>, metadata: Self::Metadata) -> Self::Handle<'_>;
+    /// Open a field under the supplied authority.
+    fn open_target<'a>(&mut self, scope: TargetScope<'a>) -> Self::Handle<'a>;
 }
 
 impl<T: Element> Target for Field<T> {
-    type Value = T;
-    type Metadata = ();
     type Handle<'a> = State<'a, T>;
-    fn target(&mut self) -> (&mut Field<T>, ()) {
-        (self, ())
-    }
-    fn scoped(state: State<'_, T>, (): ()) -> State<'_, T> {
-        state
+    fn open_target<'a>(&mut self, scope: TargetScope<'a>) -> State<'a, T> {
+        scope.bind(self)
     }
 }
 impl<T: Target> private::Sealed for &mut T {}
 impl<T: Target> Targets for &mut T {
     type Handles<'a> = T::Handle<'a>;
     fn open(self, draft: &Draft) -> Self::Handles<'_> {
-        let (field, metadata) = self.target();
-        T::scoped(
-            State {
-                field: field.read_handle(),
-                draft,
-                policies: Policies::default(),
-            },
-            metadata,
-        )
+        self.open_target(TargetScope(draft))
     }
 }
 

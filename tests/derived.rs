@@ -68,3 +68,32 @@ fn reject_overflowing_results_before_evaluation() {
         Err(Error::SizeOverflow)
     ));
 }
+
+#[test]
+fn consumer_target_keeps_its_metadata_tied_to_the_field() -> Result<()> {
+    struct Series(Field<u32>, u32);
+    impl Target for Series {
+        type Handle<'a> = (State<'a, u32>, u32);
+        fn open_target<'a>(&mut self, scope: TargetScope<'a>) -> Self::Handle<'a> {
+            (scope.bind(&mut self.0), self.1)
+        }
+    }
+    let mut series = Series(Field::new([2])?, 7);
+    let step = Transition::ordered(&mut series, |(mut state, scale)| {
+        state.update("scale", move |values, out| {
+            for (v, slot) in values.iter().zip(out) {
+                *slot = v * scale;
+            }
+            Ok(())
+        })
+    })?;
+    let plan = Program::declare()
+        .transition(step)
+        .prepare(&ExecutionContext::declare())?;
+    let mut data = Inputs::new();
+    data.bind(&series.0, [2, 3])?;
+    let mut run = plan.instantiate(data)?;
+    run.execute()?;
+    assert_eq!(run.observe(&series.0)?, [14, 21]);
+    Ok(())
+}
