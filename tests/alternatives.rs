@@ -104,3 +104,30 @@ fn infeasible_device_cannot_win_on_cost() -> Result<()> {
     ));
     Ok(())
 }
+
+#[test]
+fn declaration_failures_are_reported_without_costing_or_relaxing_requirements() -> Result<()> {
+    let mut x = Field::<f64>::new([1])?;
+    let program = copy_program(&mut x)?;
+    let rejected = Error::Kernel("unsupported literal");
+    let choices = || [(32, Err(rejected.clone())), (64, Ok(&program))];
+    let ctx = ExecutionContext::declare();
+    let winner = ctx.try_prepare_alternatives(Preferred(32), choices(), |key, _| {
+        assert_eq!(key, 64);
+        10
+    })?;
+    assert_eq!(winner.choice, 64);
+    assert_eq!(winner.unmet_preference, Some(32));
+    assert_eq!(winner.assessments[0].recurring_ps, Err(rejected.clone()));
+    assert!(matches!(
+        ctx.try_prepare_alternatives(Required(32), choices(), |_, _| unreachable!()),
+        Err(e) if e == rejected
+    ));
+    let limited = ctx.memory_limit(1);
+    assert!(matches!(
+        limited.try_prepare_alternatives(Automatic, choices(), |_, _| unreachable!()),
+        Err(Error::RejectedAlternatives(reasons)) if reasons ==
+            [rejected, Error::MemoryLimit { required: 16, limit: 1 }]
+    ));
+    Ok(())
+}

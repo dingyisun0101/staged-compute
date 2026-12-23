@@ -28,6 +28,8 @@ An operation owner can offer a finite set of complete, semantically permitted pr
 
 A required key excludes every other program before preparation. Admitted plans must meet all mandatory device and storage constraints. A feasible preferred key or device takes precedence over cost. If individually feasible preferences cannot be satisfied together, preparation returns `ConflictingPreferences` without choosing a winner. Otherwise the lowest projected cost wins with declaration order breaking ties. Inspect `Resolution` for the prepared plan, chosen key, unmet preference and per-candidate costs or failures. A preference for a missing key remains visible even when no candidate carried it.
 
+Use `try_prepare_alternatives` when a candidate can fail during declaration. Pass its error under the original key. The planner reports that failure alongside resource and device exclusions and skips the cost estimate for that candidate. Validate shared model constraints before offering alternatives.
+
 Use the winner's typed declaration handles for binding and observation. The plan makes no selection during instantiation or execution. A mismatched binding remains an error. The [alternative tests](../tests/alternatives.rs) use synthetic estimates to check admission, selection and replay. They establish no hardware performance ranking.
 
 ### Execution resources

@@ -5,7 +5,7 @@ use std::{error, fmt};
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Checked failures in planning and execution. Execution errors preserve their original cause.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
     /// The logical size or the required storage size is not representable.

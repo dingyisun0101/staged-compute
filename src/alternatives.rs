@@ -53,6 +53,23 @@ impl ExecutionContext {
         choices: impl IntoIterator<Item = (K, &'a Program)>,
         recurring_ps: impl Fn(K, &Plan) -> u128,
     ) -> Result<Resolution<K>> {
+        self.try_prepare_alternatives(
+            policy,
+            choices.into_iter().map(|(key, program)| (key, Ok(program))),
+            recurring_ps,
+        )
+    }
+
+    /// Like [Self::prepare_alternatives], including alternatives that failed
+    /// during declaration. Their errors retain their place in the report and
+    /// the estimator only sees successfully prepared plans. Supply failures
+    /// specific to a candidate. Return shared model errors before selection.
+    pub fn try_prepare_alternatives<'a, K: Copy + Eq>(
+        &self,
+        policy: Selection<K>,
+        choices: impl IntoIterator<Item = (K, Result<&'a Program>)>,
+        recurring_ps: impl Fn(K, &Plan) -> u128,
+    ) -> Result<Resolution<K>> {
         let choices: Vec<_> = choices.into_iter().collect();
         if choices
             .iter()
@@ -71,7 +88,7 @@ impl ExecutionContext {
             if matches!(policy, Selection::Required(k) if k != key) {
                 continue;
             }
-            match program.prepare(self) {
+            match program.and_then(|p| p.prepare(self)) {
                 Ok(plan) => {
                     let cost = recurring_ps(key, &plan);
                     let index = assessments.len();
