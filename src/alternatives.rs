@@ -1,15 +1,21 @@
 //! Preparation of a finite set of owner-authorized descriptions of the same
 //! computation. Keys identify numerical contracts, never cast instructions.
 
-use crate::{Error, ExecutionContext, Fallback, Plan, Program, Result, Selection};
+use crate::{
+    CalibrationReport, CostSource, Error, ExecutionContext, Fallback, Plan, Program, Result,
+    Selection,
+};
 
 /// Preparation outcome for one explicitly admitted alternative.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Assessment<K> {
     /// Owner-supplied identity, in declaration order.
     pub choice: K,
-    /// Complete recurring cost in picoseconds, or the reason for exclusion.
-    pub recurring_ps: Result<u128>,
+    /// Complete picoseconds per step, or the reason for exclusion. An admitted
+    /// plan can have no estimate when preferences or constraints decide the outcome.
+    pub recurring_ps: Result<Option<u128>>,
+    /// Origin of the cost when available.
+    pub source: Option<CostSource>,
     /// Device preferences this alternative could not honor.
     pub fallbacks: Vec<Fallback>,
 }
@@ -24,6 +30,8 @@ pub struct Resolution<K> {
     pub assessments: Vec<Assessment<K>>,
     /// Requested choice if unavailable, including a choice the owner did not offer.
     pub unmet_preference: Option<K>,
+    /// Setup work performed when complete projections were unavailable.
+    pub calibration: Option<CalibrationReport>,
 }
 
 /// Compare device requests by the request itself. The reason for missing it
@@ -41,17 +49,19 @@ impl ExecutionContext {
     /// The operation owner supplies unique keys, equivalent declarations with
     /// corresponding device requests, and comparable estimates for the actual
     /// admitted plans. Include recurring transfers, synchronization and required
-    /// observations. Exclude setup and final teardown. No numerical inputs are read.
+    /// observations. Exclude setup and final teardown. Return `None` for missing
+    /// estimates. If a comparison is needed, every remaining contender then
+    /// needs an isolated fixture and a configured calibration budget.
     ///
     /// Required keys exclude all others before preparation. A feasible preference
     /// precedes projected cost. Incomparable preferences have no implicit priority.
     /// Exact cost ties retain declaration order. Failures after instantiation
     /// never trigger a change of representation.
-    pub fn prepare_alternatives<'a, K: Copy + Eq>(
+    pub fn prepare_alternatives<'a, K: Copy + Eq, C: Into<Option<u128>>>(
         &self,
         policy: Selection<K>,
         choices: impl IntoIterator<Item = (K, &'a Program)>,
-        recurring_ps: impl Fn(K, &Plan) -> u128,
+        recurring_ps: impl Fn(K, &Plan) -> C,
     ) -> Result<Resolution<K>> {
         self.try_prepare_alternatives(
             policy,
@@ -64,11 +74,11 @@ impl ExecutionContext {
     /// during declaration. Their errors retain their place in the report and
     /// the estimator only sees successfully prepared plans. Supply failures
     /// specific to a candidate. Return shared model errors before selection.
-    pub fn try_prepare_alternatives<'a, K: Copy + Eq>(
+    pub fn try_prepare_alternatives<'a, K: Copy + Eq, C: Into<Option<u128>>>(
         &self,
         policy: Selection<K>,
         choices: impl IntoIterator<Item = (K, Result<&'a Program>)>,
-        recurring_ps: impl Fn(K, &Plan) -> u128,
+        recurring_ps: impl Fn(K, &Plan) -> C,
     ) -> Result<Resolution<K>> {
         let choices: Vec<_> = choices.into_iter().collect();
         if choices
@@ -88,20 +98,22 @@ impl ExecutionContext {
             if matches!(policy, Selection::Required(k) if k != key) {
                 continue;
             }
-            match program.and_then(|p| p.prepare(self)) {
-                Ok(plan) => {
-                    let cost = recurring_ps(key, &plan);
+            match program.and_then(|p| Ok((p.prepare(self)?, p.fixture.as_ref()))) {
+                Ok((plan, fixture)) => {
+                    let cost = recurring_ps(key, &plan).into();
                     let index = assessments.len();
                     assessments.push(Assessment {
                         choice: key,
                         recurring_ps: Ok(cost),
+                        source: cost.map(|_| CostSource::Projected),
                         fallbacks: plan.fallbacks().to_vec(),
                     });
-                    viable.push((index, cost, plan));
+                    viable.push((index, plan, fixture));
                 }
                 Err(reason) => assessments.push(Assessment {
                     choice: key,
                     recurring_ps: Err(reason),
+                    source: None,
                     fallbacks: Vec::new(),
                 }),
             }
@@ -128,19 +140,58 @@ impl ExecutionContext {
                     && includes(&b.fallbacks, &a.fallbacks)
             })
         };
-        let index = viable
+        let contenders: Vec<usize> = viable
             .iter()
             .enumerate()
             .filter(|(_, (i, _, _))| eligible(*i))
-            .min_by_key(|(_, (_, cost, _))| *cost)
             .map(|(index, _)| index)
+            .collect();
+        if contenders.is_empty() {
+            return Err(Error::ConflictingPreferences);
+        }
+        let mut calibration = None;
+        if contenders.len() > 1
+            && contenders
+                .iter()
+                .any(|&i| matches!(assessments[viable[i].0].recurring_ps, Ok(None)))
+        {
+            let config = self
+                .calibration
+                .as_ref()
+                .ok_or(Error::MissingCostEvidence)?;
+            let trials = contenders
+                .iter()
+                .map(|&i| {
+                    let (_, plan, fixture) = &viable[i];
+                    Ok((fixture.ok_or(Error::MissingCostEvidence)?, plan))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let (report, costs) = config.compare(&trials)?;
+            calibration = Some(report);
+            for (&i, (cost, source)) in contenders.iter().zip(costs) {
+                let assessment = &mut assessments[viable[i].0];
+                assessment.recurring_ps = Ok(Some(cost));
+                assessment.source = Some(source);
+            }
+        }
+        let index = contenders
+            .into_iter()
+            .min_by_key(|&i| {
+                assessments[viable[i].0]
+                    .recurring_ps
+                    .as_ref()
+                    .ok()
+                    .copied()
+                    .flatten()
+            })
             .ok_or(Error::ConflictingPreferences)?;
-        let (winner, _, plan) = viable.swap_remove(index);
+        let (winner, plan, _) = viable.swap_remove(index);
         let choice = assessments[winner].choice;
         Ok(Resolution {
             choice,
             plan,
             assessments,
+            calibration,
             unmet_preference: preferred.filter(|key| *key != choice),
         })
     }

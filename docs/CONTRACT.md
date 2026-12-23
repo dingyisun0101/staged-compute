@@ -24,13 +24,40 @@ Context, program and scoped requests accumulate. Conflicting requirements fail b
 
 ### Choosing among explicit alternatives
 
-An operation owner can offer a finite set of complete, semantically permitted programs to `ExecutionContext::prepare_alternatives`. Supply unique keys and comparable recurring cost projections in picoseconds for each admitted plan. Only the owner can establish equivalence. The selection contract does not infer interchangeable precision from byte counts, data or hardware. Keep corresponding device requests and local operation labels consistent across alternatives.
+An operation owner can offer a finite set of complete, semantically permitted programs to `ExecutionContext::prepare_alternatives`. Supply unique keys and comparable recurring cost projections in picoseconds per step. Return `None` for any missing estimate. Only the owner can establish equivalence. The selection contract does not infer interchangeable precision from byte counts, data or hardware. Keep corresponding device requests and local operation labels consistent across alternatives.
 
 A required key excludes every other program before preparation. Admitted plans must meet all mandatory device and storage constraints. A feasible preferred key or device takes precedence over cost. If individually feasible preferences cannot be satisfied together, preparation returns `ConflictingPreferences` without choosing a winner. Otherwise the lowest projected cost wins with declaration order breaking ties. Inspect `Resolution` for the prepared plan, chosen key, unmet preference and per-candidate costs or failures. A preference for a missing key remains visible even when no candidate carried it.
 
 Use `try_prepare_alternatives` when a candidate can fail during declaration. Pass its error under the original key. The planner reports that failure alongside resource and device exclusions and skips the cost estimate for that candidate. Validate shared model constraints before offering alternatives.
 
 Use the winner's typed declaration handles for binding and observation. The plan makes no selection during instantiation or execution. A mismatched binding remains an error. The [alternative tests](../tests/alternatives.rs) use synthetic estimates to check admission, selection and replay. They establish no hardware performance ranking.
+
+### Bounded calibration at setup
+
+When at least two plans survive requirements and feasible preferences and any of them lacks a comparable estimate, measure **all remaining contenders** on a common basis. This avoids ranking one supplied projection against a different timing protocol. Complete projections win without trials. A unique feasible winner needs no estimate. An excluded plan never runs a trial.
+
+The operation owner attaches a lazy [fixture](../src/calibration.rs) to each alternative. Use a separate representative data set, including a private seed and any stochastic state. Fixtures must agree on the workload revision and number of observations per batch. The owner must ensure equivalent work and observation semantics. The library cannot establish equivalence from field sizes or function labels. Only use self-contained kernels and generators without external effects.
+
+```rust
+let fixture = Fixture::new("increment-v1")
+    .input(&x, || Ok([10_u32]))
+    .observe(&sum);
+let first = Program::declare().transition(step).retain(&sum).with_fixture(fixture);
+let context = ExecutionContext::declare().with_calibration(
+    Calibration::new("cpu-host-v1", 64, 512, Duration::from_secs(2))?
+);
+let selected = context.prepare_alternatives(
+    Automatic, [(1, &first), (2, &second)], |_, _| None,
+)?;
+```
+
+Each uncached alternative gets a disposable run. In this example one 64-step warmup and three measured 64-step batches use 256 steps per plan. Each batch includes checked completion and the declared observations, including their transfers. The estimate is the median measured batch duration divided by the number of steps. Input generation, instantiation, warmup and teardown count toward setup time only. These short measurements guide selection. They cannot qualify sustained performance.
+
+The total step ceiling includes every warmup. The planner checks this ceiling before generating inputs. The elapsed-time ceiling starts at comparison and is checked between synchronous calls. A call already in progress can exceed the deadline. An expired budget, invalid fixture, failed execution or failed observation aborts the comparison without publishing new readings. Missing fixtures or configuration return `MissingCostEvidence` when ranking is necessary. No unmeasured candidate wins by default.
+
+Inspect `Resolution::calibration` for the environment, workload, batch length, steps executed and elapsed setup time. Each assessment reports a projection, fresh samples, cached samples or no cost when unnecessary. A rejected alternative retains its error. An unchanged context and its clones share the last successful comparison in memory. Reuse requires the same program declaration, fixture identity, provider and grant. A changed program, new pool, new memory or GPU grant, or reattached calibration forces new measurements. Reattach calibration when the host, device, driver, affinity or other external conditions change. Changing the label on an unrelated context cannot import old timings. A concurrent attempt on a busy session returns `CalibrationBusy`.
+
+The [calibration tests](../tests/calibration.rs) verify budget checks, observation cadence, cache isolation, failures and checkpoint continuity. Calibration compares explicit alternatives after provider resolution. Device placement within an individual program still uses the resource grant's projection.
 
 ### Execution resources
 

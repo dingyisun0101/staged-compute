@@ -17,6 +17,7 @@ pub struct Program {
     groups: Vec<Transition>,
     retained: Vec<Retention>,
     policies: Policies,
+    pub(crate) fixture: Option<crate::Fixture>,
 }
 
 impl Program {
@@ -25,9 +26,24 @@ impl Program {
         Self::default()
     }
 
+    /// Attach a lazy, isolated workload for setup calibration. Ordinary runs
+    /// never evaluate it. Rebuilding the program invalidates old timings.
+    #[must_use]
+    pub fn with_fixture(mut self, fixture: crate::Fixture) -> Self {
+        self.fixture = Some(fixture);
+        self
+    }
+
+    fn changed(&mut self) {
+        if let Some(fixture) = &mut self.fixture {
+            fixture.invalidate();
+        }
+    }
+
     /// Append an effect. Its writes are discovered even if no caller observes them.
     #[must_use]
     pub fn transition(mut self, transition: Transition) -> Self {
+        self.changed();
         self.groups.push(transition);
         self
     }
@@ -39,6 +55,7 @@ impl Program {
         measurement: &Measurement<R>,
     ) -> Self {
         if !self.retained.iter().any(|r| &r.id == measurement.id()) {
+            self.changed();
             self.retained.push(measurement.retention());
         }
         self
@@ -47,6 +64,7 @@ impl Program {
     /// Add a placement policy for all operations in this program.
     #[must_use]
     pub fn select_device(mut self, selection: Selection) -> Self {
+        self.changed();
         self.policies.add(selection);
         self
     }

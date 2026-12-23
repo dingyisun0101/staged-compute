@@ -4,6 +4,8 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 This refactor branch supports synchronous host execution, optional parallel tiles and explicitly registered resident GPU blocks. Its default build has no third-party dependencies. It is unpublished. The [compute contract](docs/CONTRACT.md) describes the current implementation. The [suite architecture](docs/STAGED-SUITE-ARCHITECTURE.md) and [implementation plan](docs/IMPLEMENTATION-PLAN.md) describe the full target, including mixed execution.
 
+When estimates for competing plans are incomplete, the owner can supply [representative workloads for bounded setup calibration](docs/CONTRACT.md#bounded-calibration-at-setup). The planner can reuse those measurements across preparations in the same configured context.
+
 ## Try the consumer
 
 Use the pinned Rust 1.100.1 toolchain from this directory.

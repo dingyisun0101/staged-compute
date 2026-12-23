@@ -120,12 +120,12 @@ fn declaration_failures_are_reported_without_costing_or_relaxing_requirements() 
     assert_eq!(winner.unmet_preference, Some(32));
     assert_eq!(winner.assessments[0].recurring_ps, Err(rejected.clone()));
     assert!(matches!(
-        ctx.try_prepare_alternatives(Required(32), choices(), |_, _| unreachable!()),
+        ctx.try_prepare_alternatives(Required(32), choices(), |_, _| -> u128 { unreachable!() }),
         Err(e) if e == rejected
     ));
     let limited = ctx.memory_limit(1);
     assert!(matches!(
-        limited.try_prepare_alternatives(Automatic, choices(), |_, _| unreachable!()),
+        limited.try_prepare_alternatives(Automatic, choices(), |_, _| -> u128 { unreachable!() }),
         Err(Error::RejectedAlternatives(reasons)) if reasons ==
             [rejected, Error::MemoryLimit { required: 16, limit: 1 }]
     ));

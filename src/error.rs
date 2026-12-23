@@ -46,6 +46,18 @@ pub enum Error {
     RejectedAlternatives(Vec<Error>),
     /// Individually feasible preferences cannot all hold in a single alternative.
     ConflictingPreferences,
+    /// A comparison needs complete estimates or matching representative workloads.
+    MissingCostEvidence,
+    /// Fixtures for competing plans describe different workloads.
+    IncompatibleFixtures,
+    /// The calibration budget or environment identifier is invalid.
+    InvalidCalibration,
+    /// Completing all trials would exceed the step or elapsed-time budget.
+    CalibrationBudgetExceeded,
+    /// Another comparison is already using the same calibration session.
+    CalibrationBusy,
+    /// The timer could not distinguish a batch from zero elapsed time.
+    CalibrationResolution,
     /// The selected provider cannot satisfy a mandatory device request.
     DeviceUnavailable {
         /// Source of the requirement.

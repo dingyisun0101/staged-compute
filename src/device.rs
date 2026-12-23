@@ -123,6 +123,7 @@ impl Projection {
 pub struct ExecutionContext {
     policies: Policies,
     gpu: Option<Projection>,
+    pub(crate) calibration: Option<crate::Calibration>,
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<std::sync::Arc<rayon::ThreadPool>>,
     pub(crate) limit: Option<usize>,
@@ -132,6 +133,22 @@ impl ExecutionContext {
     /// Start with automatic placement.
     pub fn declare() -> Self {
         Self::default()
+    }
+
+    /// Enable bounded setup trials when comparable estimates are missing.
+    /// Reuse this context or its clones only within one execution environment.
+    #[must_use]
+    pub fn with_calibration(mut self, mut calibration: crate::Calibration) -> Self {
+        calibration.invalidate();
+        self.calibration = Some(calibration);
+        self
+    }
+
+    /// A new grant must not reuse measurements made with the previous resources.
+    fn changed_grant(&mut self) {
+        if let Some(config) = &mut self.calibration {
+            config.invalidate();
+        }
     }
 
     /// Add a context policy without changing which devices are available.
@@ -144,6 +161,7 @@ impl ExecutionContext {
     /// Limit managed numerical bytes per run. Repeated limits keep the tightest bound.
     #[must_use]
     pub fn memory_limit(mut self, bytes: usize) -> Self {
+        self.changed_grant();
         self.limit = Some(self.limit.map_or(bytes, |limit| limit.min(bytes)));
         self
     }
@@ -151,6 +169,7 @@ impl ExecutionContext {
     /// Admit registered GPU implementations. No GPU is granted by default.
     #[must_use]
     pub fn grant_gpu(mut self, projection: Projection) -> Self {
+        self.changed_grant();
         self.gpu = Some(projection);
         self
     }
@@ -158,6 +177,7 @@ impl ExecutionContext {
     /// Grant a resident worker pool shared by plans using this context.
     #[cfg(feature = "parallel")]
     pub fn cpu_workers(mut self, count: std::num::NonZeroUsize) -> Result<Self> {
+        self.changed_grant();
         self.pool = if count.get() == 1 {
             None
         } else {

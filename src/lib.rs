@@ -34,6 +34,7 @@
 //! ```
 
 mod alternatives;
+mod calibration;
 mod device;
 mod error;
 mod field;
@@ -48,6 +49,7 @@ mod transition;
 mod tests;
 
 pub use alternatives::{Assessment, Resolution};
+pub use calibration::{Calibration, CalibrationReport, CostSource, Fixture};
 pub use device::{
     Device,
     Device::{Cpu, Gpu},

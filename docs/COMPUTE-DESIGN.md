@@ -22,6 +22,8 @@ Here `x` names an authoritative quantity included in the program. Advancing the 
 
 Preparation resolves dependencies, structure, representation requirements and the permitted execution strategies. Constants embedded in an expression belong to the definition. The planner may use those constants but cannot assume the values that a later run will supply.
 
+If comparable recurring estimates are missing, [bounded calibration](CONTRACT.md#bounded-calibration-at-setup) can exercise representative fixtures in isolated trial runs. Resolve requirements and preferences first. Run trials only to rank remaining alternatives, keep their observations in the measured work and account for calibration as setup. No trial can consume application inputs or advance a production stream. Reuse compatible measurements within the configured environment. Runtime execution performs no calibration.
+
 Instantiation validates the supplied inputs against the prepared requirements and creates independent mutable state. Callers do not need to classify inputs as fixed or variable. A new seed, initial condition or numerical parameter can reuse the plan when it satisfies those requirements.
 
 **Check** · Prepare once and instantiate twice with distinct valid inputs. Verify each initial state and compare each trajectory with its independent reference. Reject an incompatible input without changing the plan or an existing run.
