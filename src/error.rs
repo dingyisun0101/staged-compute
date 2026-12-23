@@ -38,6 +38,14 @@ pub enum Error {
         /// Incompatible second source.
         second: Scope,
     },
+    /// More than one alternative used the same selection key.
+    DuplicateAlternative,
+    /// No enabled candidate matches the requested key.
+    NoAlternative,
+    /// All offered alternatives failed, in declaration order.
+    RejectedAlternatives(Vec<Error>),
+    /// Individually feasible preferences cannot all hold in a single alternative.
+    ConflictingPreferences,
     /// The selected provider cannot satisfy a mandatory device request.
     DeviceUnavailable {
         /// Source of the requirement.

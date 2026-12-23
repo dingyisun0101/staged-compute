@@ -111,6 +111,18 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
 
     let other = Measurement::new("sum", (&x, &y, &p), |_| Ok(42_u32))
         .with_device_reduction(&PairCapability::default());
+    let incompatible = Program::declare().retain(&other);
+    let prefer_gpu = context.clone().select_device(Preferred(Gpu));
+    let choices = [("host only", &incompatible), ("resident", &program)];
+    let automatic = prefer_gpu.prepare_alternatives(Automatic, choices, |k, _| {
+        if k == "resident" { 100 } else { 1 }
+    })?;
+    assert_eq!(automatic.choice, "resident");
+    assert!(!automatic.assessments[0].fallbacks.is_empty());
+    assert!(matches!(
+        prefer_gpu.prepare_alternatives(Preferred("host only"), choices, |_, _| 10),
+        Err(Error::ConflictingPreferences)
+    ));
     let incompatible = program.retain(&other);
     assert!(matches!(
         incompatible.prepare(&context.select_device(Required(Gpu))),

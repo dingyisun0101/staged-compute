@@ -33,6 +33,7 @@
 //! # Ok::<(), staged_compute::Error>(())
 //! ```
 
+mod alternatives;
 mod device;
 mod error;
 mod field;
@@ -46,6 +47,7 @@ mod transition;
 #[cfg(test)]
 mod tests;
 
+pub use alternatives::{Assessment, Resolution};
 pub use device::{
     Device,
     Device::{Cpu, Gpu},

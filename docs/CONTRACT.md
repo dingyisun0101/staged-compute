@@ -22,6 +22,14 @@ A numerical closure must act only on supplied data and immutable parameters. Use
 
 Context, program and scoped requests accumulate. Conflicting requirements fail before execution. Without a GPU grant only the host is available. A GPU requirement must resolve to an admitted device implementation. Preferences take priority over cost, with the most local request controlling a conflict. Inspect unmet preferences through `fallbacks()`. Omission and explicit `Automatic` preserve inherited policies.
 
+### Choosing among explicit alternatives
+
+An operation owner can offer a finite set of complete, semantically permitted programs to `ExecutionContext::prepare_alternatives`. Supply unique keys and comparable recurring cost projections in picoseconds for each admitted plan. Only the owner can establish equivalence. The selection contract does not infer interchangeable precision from byte counts, data or hardware. Keep corresponding device requests and local operation labels consistent across alternatives.
+
+A required key excludes every other program before preparation. Admitted plans must meet all mandatory device and storage constraints. A feasible preferred key or device takes precedence over cost. If individually feasible preferences cannot be satisfied together, preparation returns `ConflictingPreferences` without choosing a winner. Otherwise the lowest projected cost wins with declaration order breaking ties. Inspect `Resolution` for the prepared plan, chosen key, unmet preference and per-candidate costs or failures. A preference for a missing key remains visible even when no candidate carried it.
+
+Use the winner's typed declaration handles for binding and observation. The plan makes no selection during instantiation or execution. A mismatched binding remains an error. The [alternative tests](../tests/alternatives.rs) use synthetic estimates to check admission, selection and replay. They establish no hardware performance ranking.
+
 ### Execution resources
 
 With the optional `parallel` feature, `cpu_workers(count)` creates a resident Rayon pool shared by plans prepared with that context. A paired `overwrite_pair` implementation receives disjoint output tiles and the complete immutable inputs. It must write every output on success. For a single pure paired instruction the supplied `Tile` bounds the output region and the number of equivalent steps allowed per dispatch. A failed multi-step tile has no published effects. The host retries from the same inputs one step at a time to locate the first failing boundary. A multi-instruction program always preserves single-step ordering. The caller thread waits for completion. General closures still execute once per operation.
