@@ -116,25 +116,38 @@ impl Run {
         let buffers = &mut self.buffers;
         let completed = &mut self.completed;
         let mut execute = |parallel| {
-            while *completed < end {
+            let mut batch = match p.instructions.as_slice() {
+                [single] if parallel => single.batch,
+                _ => 1,
+            };
+            'next: while *completed < end {
+                let steps = u8::try_from((end - *completed).min(u64::from(batch))).unwrap();
                 for op in &p.instructions {
                     let (inputs, outputs) = buffers.split_at_mut(op.first_output);
-                    (op.invoke)(
+                    if let Err(cause) = (op.invoke)(
                         inputs,
                         &op.reads,
                         &mut outputs[..op.targets().len()],
                         parallel,
-                    )
-                    .map_err(|cause| Error::Execution {
-                        operation: op.name,
-                        completed_steps: *completed,
-                        cause: Box::new(cause),
-                    })?;
+                        steps,
+                    ) {
+                        // Inputs have not been published. Retry a pure total-write block
+                        // as single steps to report the exact first failure boundary.
+                        if steps > 1 {
+                            batch = 1;
+                            continue 'next;
+                        }
+                        return Err(Error::Execution {
+                            operation: op.name,
+                            completed_steps: *completed,
+                            cause: Box::new(cause),
+                        });
+                    }
                 }
                 for &(field, version) in &p.publications {
                     buffers.swap(field, version);
                 }
-                *completed += 1;
+                *completed += u64::from(steps);
             }
             Ok(())
         };

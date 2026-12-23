@@ -133,6 +133,7 @@ pub struct Instruction {
     pub(crate) name: &'static str,
     pub(crate) reads: Box<[usize]>,
     targets: Box<[usize]>,
+    pub(crate) batch: u8,
     pub(crate) first_output: usize,
     pub(crate) invoke: Arc<Kernel>,
 }
@@ -238,6 +239,7 @@ impl Prepared {
                     reads,
                     targets,
                     first_output: next,
+                    batch: op.batch,
                     invoke: op.invoke.clone(),
                 };
                 next += op.outputs;

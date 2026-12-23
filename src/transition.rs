@@ -8,13 +8,14 @@ use std::{any::Any, cell::RefCell, sync::Arc};
 
 /// An erased call acts on whole buffers. No type lookup occurs per element.
 pub(crate) type Kernel =
-    dyn Fn(&[Buffer], &[usize], &mut [Buffer], bool) -> Result<()> + Send + Sync;
+    dyn Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8) -> Result<()> + Send + Sync;
 
 /// A logical update before placement and version resolution.
 pub(crate) struct Update {
     pub(crate) name: &'static str,
     /// Write targets occupy this prefix of the inputs.
     pub(crate) outputs: usize,
+    pub(crate) batch: u8,
     pub(crate) inputs: Vec<Arc<Descriptor>>,
     pub(crate) policies: Policies,
     pub(crate) invoke: Arc<Kernel>,
@@ -36,6 +37,15 @@ fn workspace<T: Element>(buffer: &mut Buffer) -> &mut [T] {
 
 /// Accumulates operations only while the declaration closure is running.
 pub struct Draft(RefCell<Vec<Update>>);
+
+/// Maximum independent spatial and temporal extents promised by a total-write kernel.
+#[derive(Clone, Copy)]
+pub struct Tile {
+    /// Output elements per parallel task, excluding any overlapping reads.
+    pub sites: std::num::NonZeroUsize,
+    /// Maximum number of equivalent local steps without external observations.
+    pub steps: std::num::NonZeroU8,
+}
 
 /// Scoped write authority for a single field. These handles cannot outlive the declaration.
 pub struct State<'a, T: Element> {
@@ -76,21 +86,23 @@ impl<T: Element> State<'_, T> {
     ) -> Result<()> {
         let mut inputs = reads.dependencies().0;
         inputs.insert(0, self.field.desc.clone());
-        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool| {
-            let old = slice(&buffers[slots[0]]);
-            let out = output(&mut outputs[0]);
-            kernel(
-                old,
-                R::decode(Frame {
-                    buffers,
-                    slots: &slots[1..],
-                }),
-                out,
-            )
-        };
+        let invoke =
+            move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool, _: u8| {
+                let old = slice(&buffers[slots[0]]);
+                let out = output(&mut outputs[0]);
+                kernel(
+                    old,
+                    R::decode(Frame {
+                        buffers,
+                        slots: &slots[1..],
+                    }),
+                    out,
+                )
+            };
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 1,
+            batch: 1,
             inputs,
             policies: self.policies.clone(),
             invoke: Arc::new(invoke),
@@ -100,13 +112,16 @@ impl<T: Element> State<'_, T> {
 
     /// Produce both complete arrays from the same two inputs and one scalar.
     /// Each call owns a disjoint tile starting at the supplied global offset.
+    /// The fourth argument counts equivalent steps. For serial execution the whole
+    /// output is supplied for one step. A failed block can be replayed one step at a time.
     /// The callback must overwrite every element on success, ignoring prior contents.
     pub fn overwrite_pair(
         &mut self,
         other: &mut State<'_, T>,
         name: &'static str,
         parameter: &Field<T>,
-        kernel: impl Fn((&[T], &[T]), T, usize, (&mut [T], &mut [T])) -> Result<()>
+        tile: Tile,
+        kernel: impl Fn((&[T], &[T]), T, usize, u8, (&mut [T], &mut [T])) -> Result<()>
         + Send
         + Sync
         + 'static,
@@ -117,30 +132,34 @@ impl<T: Element> State<'_, T> {
         if self.field.shape() != other.field.shape() || !parameter.shape().is_empty() {
             return Err(Error::ShapeMismatch);
         }
-        let invoke =
-            move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _parallel: bool| {
-                let [a, b] = outputs else {
-                    unreachable!("paired output")
-                };
-                let old = (slice(&buffers[slots[0]]), slice(&buffers[slots[1]]));
-                let p = slice::<T>(&buffers[slots[2]])[0];
-                let out = (workspace(a), workspace(b));
-                #[cfg(feature = "parallel")]
-                if _parallel {
-                    use rayon::prelude::*;
-                    const TILE: usize = 8192;
-                    return out
-                        .0
-                        .par_chunks_mut(TILE)
-                        .zip(out.1.par_chunks_mut(TILE))
-                        .enumerate()
-                        .try_for_each(|(i, chunk)| kernel(old, p, i * TILE, chunk));
-                }
-                kernel(old, p, 0, out)
+        let invoke = move |buffers: &[Buffer],
+                           slots: &[usize],
+                           outputs: &mut [Buffer],
+                           _parallel: bool,
+                           steps: u8| {
+            let [a, b] = outputs else {
+                unreachable!("paired output")
             };
+            let old = (slice(&buffers[slots[0]]), slice(&buffers[slots[1]]));
+            let p = slice::<T>(&buffers[slots[2]])[0];
+            let out = (workspace(a), workspace(b));
+            #[cfg(feature = "parallel")]
+            if _parallel {
+                use rayon::prelude::*;
+                let size = tile.sites.get();
+                return out
+                    .0
+                    .par_chunks_mut(size)
+                    .zip(out.1.par_chunks_mut(size))
+                    .enumerate()
+                    .try_for_each(|(i, chunk)| kernel(old, p, i * size, steps, chunk));
+            }
+            kernel(old, p, 0, steps, out)
+        };
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 2,
+            batch: tile.steps.get(),
             inputs: vec![
                 self.field.desc.clone(),
                 other.field.desc.clone(),
@@ -169,22 +188,24 @@ impl<T: Element> State<'_, T> {
         }
         let mut inputs = vec![self.field.desc.clone(), other.field.desc.clone()];
         inputs.extend(reads.dependencies().0);
-        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool| {
-            let [first, second] = outputs else {
-                unreachable!("two prepared outputs")
+        let invoke =
+            move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool, _: u8| {
+                let [first, second] = outputs else {
+                    unreachable!("two prepared outputs")
+                };
+                kernel(
+                    (slice(&buffers[slots[0]]), slice(&buffers[slots[1]])),
+                    R::decode(Frame {
+                        buffers,
+                        slots: &slots[2..],
+                    }),
+                    (output(first), output(second)),
+                )
             };
-            kernel(
-                (slice(&buffers[slots[0]]), slice(&buffers[slots[1]])),
-                R::decode(Frame {
-                    buffers,
-                    slots: &slots[2..],
-                }),
-                (output(first), output(second)),
-            )
-        };
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 2,
+            batch: 1,
             inputs,
             policies: self.policies.combined(&other.policies),
             invoke: Arc::new(invoke),

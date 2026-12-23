@@ -24,7 +24,7 @@ Context, program and scoped requests accumulate. Conflicting requirements fail b
 
 ### Execution resources
 
-With the optional `parallel` feature, `cpu_workers(count)` creates a resident Rayon pool shared by plans prepared with that context. A paired `overwrite_pair` implementation receives disjoint output tiles and the complete immutable inputs. It must write every output on success. The caller thread waits for completion. General closures still execute once per operation.
+With the optional `parallel` feature, `cpu_workers(count)` creates a resident Rayon pool shared by plans prepared with that context. A paired `overwrite_pair` implementation receives disjoint output tiles and the complete immutable inputs. It must write every output on success. For a single pure paired instruction the supplied `Tile` bounds the output region and the number of equivalent steps allowed per dispatch. A failed multi-step tile has no published effects. The host retries from the same inputs one step at a time to locate the first failing boundary. A multi-instruction program always preserves single-step ordering. The caller thread waits for completion. General closures still execute once per operation.
 
 An operation owner can register a GPU factory through `with_device_pair`. A resident plan currently requires a single paired transition and one scalar input. Any retained reductions must carry its `PairCapability` and read exactly the same ordered fields. The owner guarantees numerical equivalence. A second operation or unrelated retained reduction prevents fusion. Only prepared measurements can be observed on a resident plan.
 

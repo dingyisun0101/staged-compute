@@ -25,7 +25,16 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
     let sum = Measurement::new("sum", (&x, &y, &p), |(x, _, _)| Ok(x.iter().sum::<u32>()))
         .with_device_reduction(&key);
     let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
-        a.overwrite_pair(&mut b, "pair", &p, |_, _, _, _| Err(Error::Kernel("host")))
+        a.overwrite_pair(
+            &mut b,
+            "pair",
+            &p,
+            Tile {
+                sites: 2.try_into().unwrap(),
+                steps: 1.try_into().unwrap(),
+            },
+            |_, _, _, _, _| Err(Error::Kernel("host")),
+        )
     })?
     .with_device_pair(&key, (&x, &y, &p), "mock", 64, || {
         Ok(Arc::new(|x, _, _| Ok(Box::new(Broken(x.to_vec())))))
@@ -92,5 +101,53 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
         incompatible.prepare(&context.select_device(Required(Gpu))),
         Err(Error::DeviceUnavailable { .. })
     ));
+    Ok(())
+}
+
+#[cfg(feature = "parallel")]
+#[test]
+fn failed_tile_replays_only_before_the_first_bad_step() -> Result<()> {
+    let mut x = Field::<u32>::new([7])?;
+    let mut y = Field::<u32>::new([7])?;
+    let p = Field::<u32>::new([])?;
+    let tile = Tile {
+        sites: 3.try_into().unwrap(),
+        steps: 8.try_into().unwrap(),
+    };
+    let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+        a.overwrite_pair(
+            &mut b,
+            "both",
+            &p,
+            tile,
+            |(x, y), limit, start, count, (a, b)| {
+                for j in 0..a.len() {
+                    a[j] = x[start + j] + u32::from(count);
+                    b[j] = y[start + j] + u32::from(count);
+                    if start + j == 6 && a[j] > limit {
+                        return Err(Error::Kernel("limit"));
+                    }
+                }
+                Ok(())
+            },
+        )
+    })?;
+    let ctx = ExecutionContext::declare().cpu_workers(2.try_into().unwrap())?;
+    let plan = Program::declare().transition(step).prepare(&ctx)?;
+    let mut data = Inputs::new();
+    data.bind(&x, [0; 7])?;
+    data.bind(&y, [1; 7])?;
+    data.bind_shaped(&p, [], [11])?;
+    let mut run = plan.instantiate(data)?;
+    assert!(matches!(
+        run.execute_steps(16),
+        Err(Error::Execution {
+            completed_steps: 11,
+            ..
+        })
+    ));
+    assert_eq!(run.observe(&x)?, [11; 7]);
+    assert_eq!(run.observe(&y)?, [12; 7]);
+    assert!(run.is_valid());
     Ok(())
 }
