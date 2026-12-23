@@ -71,7 +71,7 @@ pub enum Reason {
     MemoryLimit,
     /// A mandatory policy requires a different device.
     RequiredBy(Scope),
-    /// The context provides only a CPU executor.
+    /// The grant or program lacks a compatible GPU implementation.
     NoGpuProvider,
 }
 

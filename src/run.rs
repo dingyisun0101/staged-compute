@@ -89,7 +89,8 @@ impl Run {
         self.execute_steps(1)
     }
 
-    /// Commit each step independently. Failure leaves the prior boundary intact.
+    /// Advance to a checked boundary. Failed host steps preserve the previous state.
+    /// A failed device block invalidates the run and reports the last confirmed count.
     /// A zero-length batch performs no work.
     pub fn execute_steps(&mut self, count: u64) -> Result<()> {
         let end = self

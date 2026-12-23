@@ -24,4 +24,4 @@ The first run advances from `[1, 2, 3]` to `[6, 7, 8]` and reports a sum of `21`
 - [Branch points](docs/IMPLEMENTATION-PLAN.md#repository-and-crate-structure) identify the original revisions of all three libraries.
 - The [legacy workspace](legacy/README.md) retains the previous source, fixtures and historical evidence for selective reuse. Cargo excludes it from the active workspace. The new implementation must qualify independently.
 
-CPU and GPU performance, automatic placement across devices and stochastic replay remain unqualified. The [expansion criteria](docs/IMPLEMENTATION-PLAN.md#validation-before-expansion) still apply.
+The [paired W01 campaign](https://github.com/dingyisun0101/staged-physics/blob/e4699596052a7540ff9286e1036720152db34a80/docs/W01-RESULTS.md) qualified single-thread CPU, four-worker CPU, GPU and automatic placement on the recorded hardware. See the [scope of qualification](docs/IMPLEMENTATION-PLAN.md#backend-and-planner-qualification). Stochastic replay remains a separate requirement.

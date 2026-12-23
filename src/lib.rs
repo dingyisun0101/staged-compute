@@ -1,4 +1,4 @@
-//! Typed declarations and checked execution for consumer-defined host operations.
+//! Typed declarations and checked execution for consumer-defined operations.
 //!
 //! The numerical and physical meaning of each operation belongs to its author.
 //! See [Program] for preparation and [Plan::instantiate] for data ownership.

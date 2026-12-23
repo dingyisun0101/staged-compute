@@ -4,7 +4,7 @@ use std::{error, fmt};
 /// A declaration, preparation or run result.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Checked failures in the host executor. Execution errors preserve their original cause.
+/// Checked failures in planning and execution. Execution errors preserve their original cause.
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
@@ -66,7 +66,7 @@ pub enum Error {
     IncompatibleCheckpoint,
     /// Consumer-defined validation failure.
     Kernel(&'static str),
-    /// The current step was discarded. All previously completed steps remain observable.
+    /// A host step or device batch failed. Check Run::is_valid before using state.
     Execution {
         /// Consumer-supplied operation label.
         operation: &'static str,

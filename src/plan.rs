@@ -127,7 +127,7 @@ impl Program {
     }
 }
 
-/// A single host dispatch. Read slots begin with the preceding versions of all targets.
+/// One logical operation in a host or resident plan. Read slots begin with the preceding versions of all targets.
 pub struct Instruction {
     device: Device,
     pub(crate) name: &'static str,
