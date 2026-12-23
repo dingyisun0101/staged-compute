@@ -16,6 +16,7 @@ pub(crate) struct Retention {
     pub(crate) name: &'static str,
     pub(crate) inputs: Arc<[Arc<Descriptor>]>,
     pub(crate) initial: Option<Arc<Initializer>>,
+    pub(crate) capability: Option<Id>,
     pub(crate) bytes: usize,
 }
 
@@ -28,6 +29,7 @@ pub struct Measurement<R: Copy + Send + Sync + 'static> {
     inputs: Arc<[Arc<Descriptor>]>,
     evaluate: Arc<Evaluate<R>>,
     invariant: std::marker::PhantomData<fn(R) -> R>,
+    capability: Option<Id>,
     initial: bool,
 }
 
@@ -44,6 +46,7 @@ impl<R: Copy + Send + Sync + 'static> Measurement<R> {
             inputs: reads.dependencies().0.into(),
             evaluate: Arc::new(move |frame| measure(S::decode(frame))),
             invariant: std::marker::PhantomData,
+            capability: None,
             initial: false,
         }
     }
@@ -74,8 +77,18 @@ impl<R: Copy + Send + Sync + 'static> Measurement<R> {
             name: self.name,
             inputs: self.inputs.clone(),
             initial,
+            capability: self.capability.clone(),
             bytes: if self.initial { size_of::<R>() } else { 0 },
         }
+    }
+}
+
+impl<T: Element> Measurement<T> {
+    /// Identify a scalar reduction whose operation owner also supplies device code.
+    #[must_use]
+    pub fn with_device_reduction(mut self, key: &crate::PairCapability<T>) -> Self {
+        self.capability = Some(key.id.clone());
+        self
     }
 }
 
@@ -96,6 +109,14 @@ impl<T: Element> Observable for Field<T> {
     type Output = Vec<T>;
     fn observe_from(&self, run: &Run) -> Result<Vec<T>> {
         let slot = run.plan.slot(self).ok_or(Error::UnknownField)?;
+        run.check_valid()?;
+        if let Some(value) = run.device_field(slot)? {
+            let data: Box<dyn Any> = value;
+            return data
+                .downcast::<Vec<T>>()
+                .map(|x| *x)
+                .map_err(|_| Error::IncompatibleProvider);
+        }
         Ok(slice::<T>(&run.buffers[slot]).to_vec())
     }
 }
@@ -104,6 +125,7 @@ impl<R: Copy + Send + Sync + 'static> private::Sealed for Measurement<R> {}
 impl<R: Copy + Send + Sync + 'static> Observable for Measurement<R> {
     type Output = R;
     fn observe_from(&self, run: &Run) -> Result<R> {
+        run.check_valid()?;
         let prepared = run.plan.inner.retained.get(&self.id);
         if self.initial {
             let index = prepared
@@ -112,6 +134,16 @@ impl<R: Copy + Send + Sync + 'static> Observable for Measurement<R> {
             return Ok(*run.initial[index]
                 .downcast_ref::<R>()
                 .expect("measurement identity preserves output type"));
+        }
+        if let Some(block) = &run.resident {
+            if prepared.is_none() {
+                return Err(Error::NotRetained);
+            }
+            return block
+                .reduce()?
+                .downcast_ref::<R>()
+                .copied()
+                .ok_or(Error::IncompatibleProvider);
         }
         // A new live observation may be bound at the boundary if all inputs survived.
         let late;

@@ -7,7 +7,8 @@ use crate::{
 use std::{any::Any, cell::RefCell, sync::Arc};
 
 /// An erased call acts on whole buffers. No type lookup occurs per element.
-pub(crate) type Kernel = dyn Fn(&[Buffer], &[usize], &mut [Buffer]) -> Result<()> + Send + Sync;
+pub(crate) type Kernel =
+    dyn Fn(&[Buffer], &[usize], &mut [Buffer], bool) -> Result<()> + Send + Sync;
 
 /// A logical update before placement and version resolution.
 pub(crate) struct Update {
@@ -21,12 +22,16 @@ pub(crate) struct Update {
 
 /// Clear unpublished data left by a previous step, including any failed attempt.
 fn output<T: Element>(buffer: &mut Buffer) -> &mut [T] {
-    let data: &mut dyn Any = buffer.as_mut();
-    let out = data
-        .downcast_mut::<Vec<T>>()
-        .expect("prepared output matches target type");
+    let out = workspace(buffer);
     out.fill(T::default());
     out
+}
+
+/// This path requires a total write on success. Contents are unspecified on entry.
+fn workspace<T: Element>(buffer: &mut Buffer) -> &mut [T] {
+    let data: &mut dyn Any = buffer.as_mut();
+    data.downcast_mut::<Vec<T>>()
+        .expect("prepared output matches target type")
 }
 
 /// Accumulates operations only while the declaration closure is running.
@@ -71,7 +76,7 @@ impl<T: Element> State<'_, T> {
     ) -> Result<()> {
         let mut inputs = reads.dependencies().0;
         inputs.insert(0, self.field.desc.clone());
-        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer]| {
+        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool| {
             let old = slice(&buffers[slots[0]]);
             let out = output(&mut outputs[0]);
             kernel(
@@ -88,6 +93,60 @@ impl<T: Element> State<'_, T> {
             outputs: 1,
             inputs,
             policies: self.policies.clone(),
+            invoke: Arc::new(invoke),
+        });
+        Ok(())
+    }
+
+    /// Produce both complete arrays from the same two inputs and one scalar.
+    /// Each call owns a disjoint tile starting at the supplied global offset.
+    /// The callback must overwrite every element on success, ignoring prior contents.
+    pub fn overwrite_pair(
+        &mut self,
+        other: &mut State<'_, T>,
+        name: &'static str,
+        parameter: &Field<T>,
+        kernel: impl Fn((&[T], &[T]), T, usize, (&mut [T], &mut [T])) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
+        if !std::ptr::eq(self.draft, other.draft) {
+            return Err(Error::DifferentTransitions);
+        }
+        if self.field.shape() != other.field.shape() || !parameter.shape().is_empty() {
+            return Err(Error::ShapeMismatch);
+        }
+        let invoke =
+            move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _parallel: bool| {
+                let [a, b] = outputs else {
+                    unreachable!("paired output")
+                };
+                let old = (slice(&buffers[slots[0]]), slice(&buffers[slots[1]]));
+                let p = slice::<T>(&buffers[slots[2]])[0];
+                let out = (workspace(a), workspace(b));
+                #[cfg(feature = "parallel")]
+                if _parallel {
+                    use rayon::prelude::*;
+                    const TILE: usize = 8192;
+                    return out
+                        .0
+                        .par_chunks_mut(TILE)
+                        .zip(out.1.par_chunks_mut(TILE))
+                        .enumerate()
+                        .try_for_each(|(i, chunk)| kernel(old, p, i * TILE, chunk));
+                }
+                kernel(old, p, 0, out)
+            };
+        self.draft.0.borrow_mut().push(Update {
+            name,
+            outputs: 2,
+            inputs: vec![
+                self.field.desc.clone(),
+                other.field.desc.clone(),
+                parameter.desc.clone(),
+            ],
+            policies: self.policies.combined(&other.policies),
             invoke: Arc::new(invoke),
         });
         Ok(())
@@ -110,7 +169,7 @@ impl<T: Element> State<'_, T> {
         }
         let mut inputs = vec![self.field.desc.clone(), other.field.desc.clone()];
         inputs.extend(reads.dependencies().0);
-        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer]| {
+        let invoke = move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool| {
             let [first, second] = outputs else {
                 unreachable!("two prepared outputs")
             };
@@ -180,6 +239,7 @@ targets!(0:A, 1:B, 2:C, 3:D);
 /// Transition::ordered(&x, |mut state| state.update("write", |_,_| Ok(()))).unwrap();
 /// ```
 pub struct Transition {
+    pub(crate) candidate: Option<crate::provider::Candidate>,
     pub(crate) ordered: bool,
     pub(crate) updates: Vec<Update>,
 }
@@ -223,6 +283,10 @@ impl Transition {
                 }
             }
         }
-        Ok(Self { ordered, updates })
+        Ok(Self {
+            ordered,
+            updates,
+            candidate: None,
+        })
     }
 }

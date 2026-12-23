@@ -1,0 +1,96 @@
+//! Exercise the provider protocol with a deliberately failing device test double.
+use staged_compute::*;
+use std::sync::Arc;
+
+struct Broken(Vec<u32>);
+impl DevicePair<u32> for Broken {
+    fn advance(&mut self, _: u64) -> Result<()> {
+        self.0.fill(99);
+        Err(Error::Kernel("partial device write"))
+    }
+    fn read(&self, _: PairField) -> Result<Vec<u32>> {
+        Ok(self.0.clone())
+    }
+    fn reduce(&self) -> Result<u32> {
+        Ok(self.0.iter().sum())
+    }
+}
+
+#[test]
+fn grant_projection_and_failed_batch_recovery() -> Result<()> {
+    let mut x = Field::<u32>::new([2])?;
+    let mut y = Field::<u32>::new([2])?;
+    let p = Field::<u32>::new([])?;
+    let key = PairCapability::default();
+    let sum = Measurement::new("sum", (&x, &y, &p), |(x, _, _)| Ok(x.iter().sum::<u32>()))
+        .with_device_reduction(&key);
+    let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+        a.overwrite_pair(&mut b, "pair", &p, |_, _, _, _| Err(Error::Kernel("host")))
+    })?
+    .with_device_pair(&key, (&x, &y, &p), "mock", 64, || {
+        Ok(Arc::new(|x, _, _| Ok(Box::new(Broken(x.to_vec())))))
+    })?;
+    let program = Program::declare().transition(step).retain(&sum);
+    let cost = Projection {
+        cpu_ps: 1000,
+        gpu_ps: 100,
+        cpu_fixed_ns: 0,
+        gpu_fixed_ns: 0,
+    };
+    let context = ExecutionContext::declare().grant_gpu(cost);
+    let plan = program.prepare(&context)?;
+    assert_eq!(plan.provider(), "mock");
+    assert_eq!(plan.projected_costs(), Some([2000, 200]));
+    assert_eq!(
+        program
+            .prepare(&context.clone().select_device(Automatic))?
+            .provider(),
+        "mock"
+    );
+    let transfers = ExecutionContext::declare().grant_gpu(Projection {
+        gpu_fixed_ns: 5,
+        ..cost
+    });
+    assert_eq!(program.prepare(&transfers)?.provider(), "host");
+    assert_eq!(
+        program
+            .prepare(&transfers.select_device(Preferred(Gpu)))?
+            .provider(),
+        "mock"
+    );
+    let small = context.clone().memory_limit(36);
+    assert_eq!(program.prepare(&small)?.provider(), "host");
+    assert!(matches!(
+        program.prepare(&small.select_device(Required(Gpu))),
+        Err(Error::MemoryLimit { .. })
+    ));
+    let mut inputs = Inputs::new();
+    inputs.bind(&x, [1, 2])?;
+    inputs.bind(&y, [1, 2])?;
+    inputs.bind_shaped(&p, [], [0])?;
+    let mut run = plan.instantiate(inputs)?;
+    let saved = run.checkpoint()?;
+    assert_eq!(run.observe(&sum)?, 3);
+    assert!(matches!(
+        run.execute_steps(64),
+        Err(Error::Execution {
+            completed_steps: 0,
+            ..
+        })
+    ));
+    assert!(!run.is_valid());
+    assert_eq!(run.observe(&x), Err(Error::InvalidRun));
+    assert_eq!(run.execute(), Err(Error::InvalidRun));
+    assert!(matches!(run.checkpoint(), Err(Error::InvalidRun)));
+    run.restore(&saved)?;
+    assert_eq!(run.observe(&x)?, [1, 2]);
+
+    let other = Measurement::new("sum", (&x, &y, &p), |_| Ok(42_u32))
+        .with_device_reduction(&PairCapability::default());
+    let incompatible = program.retain(&other);
+    assert!(matches!(
+        incompatible.prepare(&context.select_device(Required(Gpu))),
+        Err(Error::DeviceUnavailable { .. })
+    ));
+    Ok(())
+}

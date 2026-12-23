@@ -2,7 +2,7 @@
 
 Declare typed fields and consumer-defined operations. Prepare the program once, instantiate it with independent inputs and observe completed results. The [standalone consumer](tests/consumer/src/main.rs) defines an increment and a sum outside the library.
 
-This refactor branch has a synchronous CPU executor and no third-party dependencies. It is unpublished. The [compute contract](docs/CONTRACT.md) describes the current implementation. The [suite architecture](docs/STAGED-SUITE-ARCHITECTURE.md) and [implementation plan](docs/IMPLEMENTATION-PLAN.md) describe the full target, including GPU execution.
+This refactor branch supports synchronous host execution, optional parallel tiles and explicitly registered resident GPU blocks. Its default build has no third-party dependencies. It is unpublished. The [compute contract](docs/CONTRACT.md) describes the current implementation. The [suite architecture](docs/STAGED-SUITE-ARCHITECTURE.md) and [implementation plan](docs/IMPLEMENTATION-PLAN.md) describe the full target, including mixed execution.
 
 ## Try the consumer
 
@@ -16,7 +16,7 @@ cargo doc --offline --locked --no-deps --workspace
 python3 tools/check_docs.py
 ```
 
-The first run advances from `[1, 2, 3]` to `[6, 7, 8]` and reports a sum of `21`. A second run requests a GPU preference and checks the reported CPU fallback. A GPU requirement fails during preparation.
+The first run advances from `[1, 2, 3]` to `[6, 7, 8]` and reports a sum of `21`. A second run requests a GPU preference and checks the reported CPU fallback. A GPU requirement fails during preparation for this CPU-only consumer.
 
 ## Source and verification
 

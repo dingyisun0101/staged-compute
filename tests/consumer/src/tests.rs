@@ -307,7 +307,7 @@ fn failing_batch_preserves_all_fields_at_last_completed_step() -> Result<()> {
     input.bind(&x, [0])?;
     input.bind(&y, [0, i32::MAX - 2])?;
     let mut run = plan.instantiate(input)?;
-    let start = run.checkpoint();
+    let start = run.checkpoint()?;
     run.execute_steps(0)?;
     let err = run.execute_steps(7).unwrap_err();
     assert_eq!(
@@ -351,7 +351,7 @@ fn checkpoint_replays_input_history_and_exact_float_bits() -> Result<()> {
     let mut incompatible = program.prepare(&ctx)?.instantiate(inputs)?;
     uninterrupted.execute_steps(10_000)?;
     split.execute_steps(6_000)?;
-    let saved = split.checkpoint();
+    let saved = split.checkpoint()?;
     assert_eq!(saved.completed_steps(), 6_000);
     split.execute()?;
     assert_eq!(

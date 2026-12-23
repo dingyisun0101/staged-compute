@@ -2,7 +2,7 @@ use crate::{Error, Result};
 use Device::*;
 use Selection::*;
 
-/// A device class. Only the CPU provider is available in this foundation.
+/// A device class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Device {
     /// Synchronous host kernel.
@@ -14,7 +14,7 @@ pub enum Device {
 /// A placement request. Automatic selection preserves inherited requirements and preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Selection {
-    /// Choose among eligible implementations. The host is currently the only candidate.
+    /// Choose among eligible implementations.
     #[default]
     Automatic,
     /// Honor this device whenever possible and record any fallback.
@@ -63,7 +63,13 @@ pub enum Scope {
 /// Why a preferred device was unavailable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
-    /// A mandatory policy requires the CPU.
+    /// A closer preference wins an incompatible request.
+    PreferredBy(Scope),
+    /// The device provider failed to prepare.
+    PreparationFailed,
+    /// Device buffers do not fit the grant.
+    MemoryLimit,
+    /// A mandatory policy requires a different device.
     RequiredBy(Scope),
     /// The context provides only a CPU executor.
     NoGpuProvider,
@@ -72,7 +78,7 @@ pub enum Reason {
 /// A preference the plan could not honor for one instruction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fallback {
-    /// Operation dispatched on the CPU.
+    /// Operation with an unmet preference.
     pub operation: &'static str,
     /// Origin of the unmet preference.
     pub scope: Scope,
@@ -82,10 +88,43 @@ pub struct Fallback {
     pub reason: Reason,
 }
 
-/// Grants one synchronous CPU executor and an optional limit on per-run numerical storage.
+/// Cost estimates for the connected block, amortized over one step. Include
+/// observations and recurring transfers at the expected cadence in the fixed costs.
+/// Rates are picoseconds per element for the complete granted CPU or GPU resources.
+#[derive(Clone, Copy, Debug)]
+pub struct Projection {
+    /// CPU cost for each element.
+    pub cpu_ps: u64,
+    /// GPU cost for each element.
+    pub gpu_ps: u64,
+    /// CPU fixed dispatch and observation cost per step.
+    pub cpu_fixed_ns: u64,
+    /// GPU fixed dispatch, synchronization and observation cost per step.
+    pub gpu_fixed_ns: u64,
+}
+
+impl Projection {
+    fn costs(self, len: usize) -> Result<[u128; 2]> {
+        let n = u128::try_from(len).map_err(|_| Error::SizeOverflow)?;
+        let cost = |rate: u64, fixed: u64| {
+            n.checked_mul(u128::from(rate))
+                .and_then(|v| v.checked_add(1000 * u128::from(fixed)))
+                .ok_or(Error::SizeOverflow)
+        };
+        Ok([
+            cost(self.cpu_ps, self.cpu_fixed_ns)?,
+            cost(self.gpu_ps, self.gpu_fixed_ns)?,
+        ])
+    }
+}
+
+/// Grants host execution and optional device and memory resources.
 #[derive(Clone, Debug, Default)]
 pub struct ExecutionContext {
     policies: Policies,
+    gpu: Option<Projection>,
+    #[cfg(feature = "parallel")]
+    pub(crate) pool: Option<std::sync::Arc<rayon::ThreadPool>>,
     pub(crate) limit: Option<usize>,
 }
 
@@ -109,47 +148,121 @@ impl ExecutionContext {
         self
     }
 
-    /// Resolve all requirements before evaluating preferences, independent of request order.
+    /// Admit registered GPU implementations. No GPU is granted by default.
+    #[must_use]
+    pub fn grant_gpu(mut self, projection: Projection) -> Self {
+        self.gpu = Some(projection);
+        self
+    }
+
+    /// Grant a resident worker pool shared by plans using this context.
+    #[cfg(feature = "parallel")]
+    pub fn cpu_workers(mut self, count: std::num::NonZeroUsize) -> Result<Self> {
+        self.pool = if count.get() == 1 {
+            None
+        } else {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(count.get())
+                .build()
+                .map_err(|e| Error::Provider(e.to_string()))?;
+            Some(std::sync::Arc::new(pool))
+        };
+        Ok(self)
+    }
+
+    /// Compare a whole resident block against host execution only after checking
+    /// all requirements. The closest feasible preference wins before cost.
     pub(crate) fn resolve(
         &self,
         program: &Policies,
         operation: &'static str,
         local: &Policies,
-        fallbacks: &mut Vec<Fallback>,
-    ) -> Result<()> {
+        candidate: Option<&crate::provider::Candidate>,
+        data: &mut crate::plan::Prepared,
+    ) -> Result<Device> {
         let policies = self
             .policies
             .scoped(Scope::Context)
             .chain(program.scoped(Scope::Program))
             .chain(local.scoped(Scope::Operation(operation)));
         let mut required = None;
+        let mut preferred = None;
         for (scope, selection) in policies.clone() {
-            if let Required(device) = selection {
-                if let Some((first, previous)) = required {
-                    if previous != device {
+            match selection {
+                Required(device) => match required {
+                    Some((first, previous)) if previous != device => {
                         return Err(Error::ConflictingRequirements {
                             first,
                             second: scope,
                         });
                     }
-                } else {
-                    required = Some((scope, device));
-                }
+                    None => required = Some((scope, device)),
+                    _ => {}
+                },
+                Preferred(device) => preferred = Some((scope, device)),
+                Automatic => {}
             }
         }
-        if let Some((scope, Gpu)) = required {
+        let mut chosen = Cpu;
+        let mut reason = Reason::NoGpuProvider;
+        if let Some((scope, Cpu)) = required {
+            reason = Reason::RequiredBy(scope);
+        } else if let (Some(cost), Some(gpu)) = (self.gpu, candidate) {
+            let [cpu_ps, gpu_ps] = cost.costs(gpu.len)?;
+            data.projection = Some([cpu_ps, gpu_ps]);
+            let bytes = data
+                .bytes
+                .checked_add(gpu.bytes)
+                .ok_or(Error::SizeOverflow)?;
+            if let Some(limit) = self.limit
+                && bytes > limit
+            {
+                if required.is_some() {
+                    return Err(Error::MemoryLimit {
+                        required: bytes,
+                        limit,
+                    });
+                }
+                reason = Reason::MemoryLimit;
+            } else if required
+                .or(preferred)
+                .map_or(gpu_ps < cpu_ps, |(_, d)| d == Gpu)
+            {
+                match (gpu.prepare)() {
+                    Ok(factory) => {
+                        data.factory = Some(factory);
+                        data.provider = Some(gpu.name);
+                        data.bytes = bytes;
+                        chosen = Gpu;
+                    }
+                    Err(e) if required.is_some() => return Err(e),
+                    Err(_) => reason = Reason::PreparationFailed,
+                }
+            } else if let Some((s, _)) = preferred {
+                reason = Reason::PreferredBy(s);
+            }
+        } else if let Some((scope, Gpu)) = required {
             return Err(Error::DeviceUnavailable { scope, device: Gpu });
         }
+        if chosen == Gpu {
+            reason = if let Some((s, _)) = required {
+                Reason::RequiredBy(s)
+            } else {
+                Reason::PreferredBy(preferred.map_or(Scope::Context, |x| x.0))
+            };
+        }
         for (scope, selection) in policies {
-            if let Preferred(Gpu) = selection {
-                fallbacks.push(Fallback {
+            if let Preferred(requested) = selection
+                && requested != chosen
+            {
+                data.fallbacks.push(Fallback {
                     operation,
                     scope,
-                    requested: Gpu,
-                    reason: required.map_or(Reason::NoGpuProvider, |(s, _)| Reason::RequiredBy(s)),
+                    requested,
+                    reason,
                 });
             }
         }
-        Ok(())
+        Ok(chosen)
     }
 }

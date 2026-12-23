@@ -52,6 +52,12 @@ pub enum Error {
         /// Maximum admitted bytes.
         limit: usize,
     },
+    /// Provider dependencies or types do not match the declared operation.
+    IncompatibleProvider,
+    /// Provider initialization, synchronization or readback failed.
+    Provider(String),
+    /// Device state can no longer be trusted. Restore or replace this run.
+    InvalidRun,
     /// The host could not reserve the requested workspace.
     AllocationFailed,
     /// The requested batch would overflow the completed-step counter.

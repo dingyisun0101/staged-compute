@@ -46,8 +46,17 @@ impl Plan {
                 buffers.push(p.fields[target].workspace()?);
             }
         }
+        let resident = p
+            .factory
+            .as_ref()
+            .map(|create| create(&buffers))
+            .transpose()?;
         let mut initial = Vec::with_capacity(p.initializers.len());
         for (id, init) in &p.initializers {
+            if let Some(block) = &resident {
+                initial.push(block.reduce()?);
+                continue;
+            }
             initial.push(init(Frame {
                 buffers: &buffers,
                 slots: &p.retained[id].slots,
@@ -58,6 +67,8 @@ impl Plan {
             buffers,
             initial,
             completed: 0,
+            resident,
+            invalid: false,
         })
     }
 }
@@ -65,6 +76,8 @@ impl Plan {
 /// One independent execution. Published fields and private output buffers never alias.
 pub struct Run {
     pub(crate) plan: Plan,
+    pub(crate) resident: Option<Box<dyn crate::provider::Resident>>,
+    invalid: bool,
     pub(crate) buffers: Vec<Buffer>,
     pub(crate) initial: Vec<Snapshot>,
     completed: u64,
@@ -83,26 +96,75 @@ impl Run {
             .completed
             .checked_add(count)
             .ok_or(Error::StepOverflow)?;
-        let p = &self.plan.inner;
-        while self.completed < end {
-            for op in &p.instructions {
-                // The instruction can only read fields or earlier results. Splitting here
-                // rules out an output alias even when a kernel reads its own old target.
-                let (inputs, outputs) = self.buffers.split_at_mut(op.first_output);
-                (op.invoke)(inputs, &op.reads, &mut outputs[..op.targets().len()]).map_err(
-                    |cause| Error::Execution {
-                        operation: op.name,
-                        completed_steps: self.completed,
-                        cause: Box::new(cause),
-                    },
-                )?;
-            }
-            for &(field, version) in &p.publications {
-                self.buffers.swap(field, version);
-            }
-            self.completed += 1;
+        self.check_valid()?;
+        if count == 0 {
+            return Ok(());
         }
-        Ok(())
+        let p = &self.plan.inner;
+        if let Some(block) = &mut self.resident {
+            if let Err(cause) = block.advance(count) {
+                self.invalid = true;
+                return Err(Error::Execution {
+                    operation: p.instructions[0].name,
+                    completed_steps: self.completed,
+                    cause: Box::new(cause),
+                });
+            }
+            self.completed = end;
+            return Ok(());
+        }
+        let buffers = &mut self.buffers;
+        let completed = &mut self.completed;
+        let mut execute = |parallel| {
+            while *completed < end {
+                for op in &p.instructions {
+                    let (inputs, outputs) = buffers.split_at_mut(op.first_output);
+                    (op.invoke)(
+                        inputs,
+                        &op.reads,
+                        &mut outputs[..op.targets().len()],
+                        parallel,
+                    )
+                    .map_err(|cause| Error::Execution {
+                        operation: op.name,
+                        completed_steps: *completed,
+                        cause: Box::new(cause),
+                    })?;
+                }
+                for &(field, version) in &p.publications {
+                    buffers.swap(field, version);
+                }
+                *completed += 1;
+            }
+            Ok(())
+        };
+        #[cfg(feature = "parallel")]
+        if let Some(pool) = &p.pool {
+            return pool.install(|| execute(true));
+        }
+        execute(false)
+    }
+
+    /// The last confirmed count can be inspected even when device contents are uncertain.
+    pub fn is_valid(&self) -> bool {
+        !self.invalid
+    }
+    pub(crate) fn check_valid(&self) -> Result<()> {
+        if self.invalid {
+            Err(Error::InvalidRun)
+        } else {
+            Ok(())
+        }
+    }
+    pub(crate) fn device_field(&self, slot: usize) -> Result<Option<Buffer>> {
+        let Some(block) = &self.resident else {
+            return Ok(None);
+        };
+        match slot {
+            0 => block.read(crate::PairField::First).map(Some),
+            1 => block.read(crate::PairField::Second).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// Return an owned result at the current completed boundary.
@@ -117,22 +179,32 @@ impl Run {
 
     /// Capture authoritative fields, read-only bindings and initial observations explicitly.
     /// Private work buffers can be discarded between completed steps.
-    pub fn checkpoint(&self) -> Checkpoint {
-        Checkpoint {
+    pub fn checkpoint(&self) -> Result<Checkpoint> {
+        self.check_valid()?;
+        let fields = self.buffers[..self.plan.input_count()]
+            .iter()
+            .enumerate()
+            .map(|(i, b)| Ok(self.device_field(i)?.unwrap_or_else(|| b.duplicate())))
+            .collect::<Result<_>>()?;
+        Ok(Checkpoint {
             plan: self.plan.clone(),
             completed: self.completed,
-            fields: self.buffers[..self.plan.input_count()]
-                .iter()
-                .map(|b| b.duplicate())
-                .collect(),
+            fields,
             initial: self.initial.clone(),
-        }
+        })
     }
 
     /// Restore from a checkpoint of the same immutable plan. A mismatch changes nothing.
     pub fn restore(&mut self, checkpoint: &Checkpoint) -> Result<()> {
         if !Arc::ptr_eq(&self.plan.inner, &checkpoint.plan.inner) {
             return Err(Error::IncompatibleCheckpoint);
+        }
+        if let Some(create) = &self.plan.inner.factory {
+            // Drop old device storage before rebuilding within the same memory grant.
+            self.invalid = true;
+            self.resident = None;
+            self.resident = Some(create(&checkpoint.fields)?);
+            self.invalid = false;
         }
         // Plan identity proves all slot types and lengths before the first write.
         // Restoring requires no second working copy of the checkpoint.

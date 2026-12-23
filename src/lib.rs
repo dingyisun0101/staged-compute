@@ -38,6 +38,7 @@ mod error;
 mod field;
 mod observe;
 mod plan;
+mod provider;
 mod read;
 mod run;
 mod transition;
@@ -48,13 +49,14 @@ mod tests;
 pub use device::{
     Device,
     Device::{Cpu, Gpu},
-    ExecutionContext, Fallback, Reason, Scope, Selection,
+    ExecutionContext, Fallback, Projection, Reason, Scope, Selection,
     Selection::{Automatic, Preferred, Required},
 };
 pub use error::{Error, Result};
 pub use field::{Element, Field, Inputs, Source};
 pub use observe::{Measurement, Observable};
 pub use plan::{Instruction, Plan, Program};
+pub use provider::{DevicePair, PairCapability, PairFactory, PairField};
 pub use read::ReadSet;
 pub use run::{Bindings, Checkpoint, Run};
 pub use transition::{State, Targets, Transition};

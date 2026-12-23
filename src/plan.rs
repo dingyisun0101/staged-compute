@@ -56,24 +56,12 @@ impl Program {
         }
         for group in &self.groups {
             for update in &group.updates {
-                context.resolve(
-                    &self.policies,
-                    update.name,
-                    &update.policies,
-                    &mut data.fallbacks,
-                )?;
                 for desc in &update.inputs {
                     data.register(desc)?;
                 }
             }
         }
         for item in &self.retained {
-            context.resolve(
-                &self.policies,
-                item.name,
-                &Policies::default(),
-                &mut data.fallbacks,
-            )?;
             for desc in item.inputs.iter() {
                 data.register(desc)?;
             }
@@ -98,6 +86,41 @@ impl Program {
                 limit,
             });
         }
+        // The current resident ABI covers exactly one pair and its own reductions.
+        // Multiple host instructions remain fully general.
+        let candidate = match self.groups.as_slice() {
+            [group] => group.candidate.as_ref().filter(|gpu| {
+                let op = &group.updates[0];
+                self.retained.iter().all(|m| {
+                    m.capability.as_ref() == Some(&gpu.id)
+                        && m.inputs
+                            .iter()
+                            .map(|f| &f.id)
+                            .eq(op.inputs.iter().map(|f| &f.id))
+                })
+            }),
+            _ => None,
+        };
+        for (index, op) in self.groups.iter().flat_map(|g| &g.updates).enumerate() {
+            let device =
+                context.resolve(&self.policies, op.name, &op.policies, candidate, &mut data)?;
+            data.instructions[index].device = device;
+        }
+        if candidate.is_none() {
+            for item in &self.retained {
+                context.resolve(
+                    &self.policies,
+                    item.name,
+                    &Policies::default(),
+                    None,
+                    &mut data,
+                )?;
+            }
+        }
+        #[cfg(feature = "parallel")]
+        if data.factory.is_none() {
+            data.pool = context.pool.clone();
+        }
         Ok(Plan {
             inner: Arc::new(data),
         })
@@ -106,6 +129,7 @@ impl Program {
 
 /// A single host dispatch. Read slots begin with the preceding versions of all targets.
 pub struct Instruction {
+    device: Device,
     pub(crate) name: &'static str,
     pub(crate) reads: Box<[usize]>,
     targets: Box<[usize]>,
@@ -127,7 +151,7 @@ impl Instruction {
     }
     /// Physical device chosen in preparation.
     pub fn device(&self) -> Device {
-        Device::Cpu
+        self.device
     }
     /// Input slots including any earlier versions needed by this instruction.
     pub fn reads(&self) -> &[usize] {
@@ -159,8 +183,13 @@ pub(crate) struct Prepared {
     pub(crate) publications: Vec<(usize, usize)>,
     pub(crate) retained: HashMap<Id, Retained>,
     pub(crate) initializers: Vec<(Id, Arc<crate::observe::Initializer>)>,
-    fallbacks: Vec<Fallback>,
-    bytes: usize,
+    pub(crate) fallbacks: Vec<Fallback>,
+    pub(crate) bytes: usize,
+    pub(crate) factory: Option<Arc<crate::provider::Factory>>,
+    pub(crate) provider: Option<&'static str>,
+    pub(crate) projection: Option<[u128; 2]>,
+    #[cfg(feature = "parallel")]
+    pub(crate) pool: Option<Arc<rayon::ThreadPool>>,
 }
 
 impl Prepared {
@@ -204,6 +233,7 @@ impl Prepared {
                     self.account(target.bytes)?;
                 }
                 let instruction = Instruction {
+                    device: Device::Cpu,
                     name: op.name,
                     reads,
                     targets,
@@ -269,7 +299,19 @@ impl Plan {
             .get(measurement.id())
             .map(|r| r.slots.as_ref())
     }
-    /// Host instructions in execution order.
+    /// Selected resident implementation or host executor.
+    pub fn provider(&self) -> &'static str {
+        #[cfg(feature = "parallel")]
+        if self.inner.pool.is_some() {
+            return "rayon";
+        }
+        self.inner.provider.unwrap_or("host")
+    }
+    /// Projected [CPU, GPU] picoseconds per step when compared.
+    pub fn projected_costs(&self) -> Option<[u128; 2]> {
+        self.inner.projection
+    }
+    /// Prepared instructions in execution order.
     pub fn instructions(&self) -> &[Instruction] {
         &self.inner.instructions
     }

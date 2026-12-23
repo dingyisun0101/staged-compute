@@ -1,6 +1,6 @@
 # Standalone compute contract
 
-This page covers the CPU foundation on `codex/refactor`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
+This page covers the host executor and resident pair interface on `codex/refactor`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
 
 ## Declare data and operations
 
@@ -18,9 +18,17 @@ A numerical closure must act only on supplied data and immutable parameters. Use
 
 ## Prepare and instantiate
 
-`Program::prepare(&context)` discovers dependencies, assigns input and version slots, selects the host implementation and records final publications. Preparing the same program again produces an independent plan. Use `slot`, `is_state`, `instructions`, `retained_reads`, `storage_bytes` and `fallbacks` on the plan to inspect the result. Read slots start with the preceding target version. Private output slots follow the input slots in instruction and target order. Each instruction reports its range through `outputs()`.
+`Program::prepare(&context)` discovers dependencies, assigns input and version slots, selects an implementation and records final publications. Preparing the same program again produces an independent plan. Use `slot`, `is_state`, `instructions`, `retained_reads`, `storage_bytes` and `fallbacks` on the plan to inspect the result. Read slots start with the preceding target version. Private output slots follow the input slots in instruction and target order. Each instruction reports its range through `outputs()`.
 
-Context, program and scoped update requests accumulate. `Automatic` adds no constraint. `Preferred(Gpu)` records its unmet preference and reason. `Required(Gpu)` fails because this executor provides only CPU execution. Conflicting requirements fail before a kernel runs. Cross-device cost comparison remains future work.
+Context, program and scoped requests accumulate. Conflicting requirements fail before execution. Without a GPU grant only the host is available. A GPU requirement must resolve to an admitted device implementation. Preferences take priority over cost, with the most local request controlling a conflict. Inspect unmet preferences through `fallbacks()`. Omission and explicit `Automatic` preserve inherited policies.
+
+### Execution resources
+
+With the optional `parallel` feature, `cpu_workers(count)` creates a resident Rayon pool shared by plans prepared with that context. A paired `overwrite_pair` implementation receives disjoint output tiles and the complete immutable inputs. It must write every output on success. The caller thread waits for completion. General closures still execute once per operation.
+
+An operation owner can register a GPU factory through `with_device_pair`. A resident plan currently requires a single paired transition and one scalar input. Any retained reductions must carry its `PairCapability` and read exactly the same ordered fields. The owner guarantees numerical equivalence. A second operation or unrelated retained reduction prevents fusion. Only prepared measurements can be observed on a resident plan.
+
+`grant_gpu(projection)` enables eligible implementations. Compare the projected cost per step for the whole block using item count times each device's rate plus its fixed cost. Supply calibrated rates for the granted resources and amortize recurring observation, synchronization and transfer costs at the intended cadence. CPU wins a tie. Inspect `projected_costs()`, `provider()` and the device of each instruction. The provider prepares code once per plan. Runs own their own buffers. Device allocation errors at instantiation are returned to the caller.
 
 | Call | Ownership |
 | --- | --- |
@@ -29,14 +37,14 @@ Context, program and scoped update requests accumulate. `Automatic` adds no cons
 
 Missing inputs fail with the affected plan slot. Every run owns its mutable state. Plans share immutable instructions and can be used concurrently. The consumer controls concurrency between runs.
 
-`ExecutionContext::memory_limit` bounds the logical bytes of field contents, one private buffer per output and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
+`ExecutionContext::memory_limit` bounds the logical bytes of field contents, one private buffer per output, all provider-declared device storage and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
 
 ## Execute, observe and restore
 
-`execute()` and `execute_steps(n)` return after checked completion. A step reads resolved slots and runs kernels on the calling thread. The executor reuses its buffers and clears each private output to the element default before dispatch. This clearing is a recurring cost. Once all kernels succeed, the executor swaps the final versions into the published slots. A returned kernel error names the failing instruction, preserves its cause and reports the completed step count. The run remains usable at that boundary.
+`execute()` and `execute_steps(n)` return after checked completion. The host runs on the caller or within the granted pool. The executor reuses its buffers and clears each ordinary private output to the element default before dispatch. Total writes skip that recurring cost. Once all kernels succeed, the executor swaps the final versions into the published slots. A returned host kernel error names the failing instruction, preserves its cause and reports the completed step count. The run remains usable at that boundary.
 
 `run.observe(&field)` returns an independent host vector. A `Measurement` evaluates on the current values and returns a copyable result. A late live observation can resolve fields already in the plan. Retain a live measurement before preparation to resolve its slots once. Retain the separate handle returned by `at_initialization()` to capture its value during instantiation. Attempting to reconstruct an unretained initial value returns `NotRetained`.
 
-`checkpoint()` copies the published fields, preserves initial observations and records the completed step count. `restore` accepts checkpoints from the same plan or its clones, including another run of that plan. It verifies compatibility before copying into the existing field buffers. A different preparation is rejected. Checkpoints are in-memory values. Stochastic stream state, persistent encoding, device transfers, concurrent kernel scheduling and adaptive control flow remain outside this foundation.
+`checkpoint()?` copies the published fields, preserves initial observations and records the completed step count. `restore` accepts checkpoints from the same plan or its clones, including another run of that plan. It verifies compatibility before copying into the existing field buffers. A different preparation is rejected. Checkpoints are in-memory values. A device block reports validated progress at synchronous batch boundaries. On execution failure, `is_valid()` becomes false. Further execution, observation and checkpoint creation fail. Restore drops the old device allocation and reconstructs it from the compatible checkpoint before permitting access. The confirmed count alone does not imply recoverable state. Stochastic streams, persistent encoding and adaptive control remain outside this implementation.
 
 See the [executable example](../src/lib.rs), [consumer](../tests/consumer/src/main.rs) and [acceptance checks](../tests/consumer/src/tests.rs).
