@@ -202,7 +202,15 @@ The first prescribed method is [BAOAB](https://github.com/dingyisun0101/staged-m
 
 The [combined example](https://github.com/dingyisun0101/staged-physics/blob/2c7af54f9c65aac6e18af0ceeed9ee44963e4f0b/examples/langevin.rs) saved at step 19 and resumed in a new host process through step 64. The library example and a fresh consumer using the linked Git revisions produced the same final bytes as uninterrupted execution. On this configuration the SHA-256 digest was `1d72267dc2d3ada9a2b9a9b18ad26c50d81afa0d53b0c1252d3051a7a6b6ee75`.
 
-The [resident block interface](../src/provider.rs) now binds arbitrary typed inputs and state. The [mixed-field checks](../tests/bindings.rs) cover registration, placement, observation and checkpoint recovery using a test provider. BAOAB also needs an immutable integer seed and a mutable event coordinate alongside its real fields. A separate impulse adds its own sampling state. Resident execution, equilibrium statistics and sustained timing require separate evidence. The W01 benchmark remains deterministic.
+#### Typed resident blocks and stochastic execution
+
+The [resident block interface](../src/provider.rs) accepts arbitrary typed state and immutable inputs. The [mixed-field checks](../tests/bindings.rs) cover reordered registration, repeated writes, placement across transitions, multiple reductions and checkpoint recovery. Setup resolves field slots and reduction indices. A run supplies its own values. Each batch calls the selected implementation once.
+
+The [event declaration](https://github.com/dingyisun0101/staged-math/blob/219878eb0d6d2851482c6c08a68ed00bddb25316/docs/RANDOM.md#indexed-vector-transitions) resolves sampler placement before preparation. The [thermal providers](https://github.com/dingyisun0101/staged-physics/blob/c8b6af90e0142a48dc1c2302bd4af378f6931dc4/docs/STOCHASTIC.md#resident-cuda-execution) register two u64 fields alongside the binary64 state. BAOAB advances the counter on the device once per step. The standalone bath advances independent site histories in chunks and publishes its counter at checked batch completion.
+
+The [CUDA checks](https://github.com/dingyisun0101/staged-physics/blob/c8b6af90e0142a48dc1c2302bd4af378f6931dc4/tests/support/baoab_cuda.rs) compared displacement and velocity bits at 131 successive boundaries for 257 sites starting at event $2^{55}+3$. The native solver consumed normals generated separately on CUDA. The paired run, a single batch and continuation from step 3 all yielded identical final archive bytes. The isolated bath matched direct recurrence through a chunk boundary and checkpoint restore. These comparisons keep the native normal transform fixed.
+
+A fresh Git consumer ran the documented host and CUDA examples. The host example with impulses retained the digest above. Both W01 sizes matched their full deterministic reference digests on serial CPU, four-worker CPU, CUDA and automatic placement. Automatic chose CUDA in both cases. Arbitrary impulse callbacks still run on the host. Equilibrium statistics and sustained stochastic performance remain unqualified.
 
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 
