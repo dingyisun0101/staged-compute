@@ -94,7 +94,9 @@ The execution context supplies resources and defaults. Programs and operations c
 
 Resolve stable decisions in preparation. Preserve alternatives and selection rules when necessary facts become available only at runtime. The resulting plan is reusable across independent runs. Runtime selection must remain within the prepared alternatives and preserve all constraints. Autonomous replanning and continuous tuning are outside the initial design.
 
-When eligible alternatives lack comparable estimates, [bounded setup calibration](CONTRACT.md#bounded-calibration-at-setup) can rank them using isolated representative workloads. The measured batches include recurring observations and transfers. Report the cost of calibration separately as setup. Reuse readings only for compatible declarations, providers, workloads and grants. Record the resulting scientific configuration for [replay](MATH-DESIGN.md#calibration-and-replay).
+When eligible alternatives lack comparable estimates, [bounded setup calibration](CONTRACT.md#bounded-calibration-at-setup) can rank them using isolated representative workloads. The measured batches include recurring observations and transfers. Report the cost of calibration separately as setup. Reuse readings only for compatible declarations, providers, workloads and grants.
+
+Resolve the experiment's numerical representations once. The application or Workflow saves the [ordered assignment](MATH-DESIGN.md#calibration-and-replay) before execution and requires it on later launches. Resource changes can affect placement within the remaining constraints. If the recorded assignment is unavailable, fail preparation before executing the model. A new choice of widths requires a new experiment.
 
 **Check** · Vary runtime residency. Confirm that all selected paths were admitted during preparation and that repeated steps do not rebuild the graph.
 

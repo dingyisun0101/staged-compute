@@ -137,6 +137,8 @@ Bind `[1, 2, 3]` before preparation. Prepare once and create three runs using th
 
 Identical inputs and starting state must reproduce the same result bits for a fixed executable, hardware, numerical environment, execution plan, actual providers and resource configuration. Record those facts along with the stochastic specification. An unrecorded scheduling decision cannot change the result. A provider that cannot satisfy this rule is ineligible for that configuration.
 
+For an experiment with selectable real representations, [freeze the ordered group widths](MATH-DESIGN.md#calibration-and-replay) before executing the first run. Repeat preparation in a fresh process with a grant that admits a different preferred choice. Verify zero precision trials and compare each field separately. Reject an incompatible model revision, changed group order, revoked permission or insufficient grant. Matching widths alone do not establish bitwise replay.
+
 Across configurations, compare floating-point results against tolerances declared in advance for each algorithm and observable. Preserve exact integer, logical and indexing results wherever the inputs and mapping are identical. Neither tolerances nor performance targets permit an implicit cast, a change in declared arithmetic order or a different random stream.
 
 #### Randomness and replay

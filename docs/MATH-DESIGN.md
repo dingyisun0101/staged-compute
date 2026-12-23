@@ -4,11 +4,11 @@ This document describes the proposed mathematical interface for the [staged suit
 
 ## Implementation status
 
-The [host math contract](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/docs/CONTRACT.md) covers live and initial expressions, exact conversions, independently typed declarations, axis permutations and checked roles. The [scalar checks](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/tests/scalars.rs) and [tensor checks](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/tests/tensors.rs) exercise the public API. The [example](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/examples/tensor.rs) aligns two instrument readings and updates one input.
+The [host math contract](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/docs/CONTRACT.md) covers live and initial expressions, exact conversions, independently typed declarations, axis permutations and checked roles. The [scalar checks](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/tests/scalars.rs) and [tensor checks](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/tests/tensors.rs) exercise the public API. The [example](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/examples/tensor.rs) aligns two instrument readings and updates one input.
 
-The [first binding example](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/examples/representation.rs) describes one formula for a scalar and a tensor sharing a real representation. The [binding policy](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/src/binding/policy.rs) controls which widths can be declared. The owner supplies the formula and comparable recurring estimates or [representative fixtures](CONTRACT.md#bounded-calibration-at-setup). [Preparation](CONTRACT.md#choosing-among-explicit-alternatives) reports width-specific declaration errors, checks device requests and memory limits, then chooses among feasible plans.
+The [first binding example](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/examples/representation.rs) describes one formula for a scalar and a tensor sharing a real representation. The [binding policy](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/src/binding/policy.rs) controls which widths can be declared. The owner supplies the formula and comparable recurring estimates or [representative fixtures](CONTRACT.md#bounded-calibration-at-setup). [Preparation](CONTRACT.md#choosing-among-explicit-alternatives) reports width-specific declaration errors, checks device requests and memory limits, then chooses among feasible plans.
 
-**Resolve once** · A [prepared result](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/src/binding/program.rs) pairs the plan with its original typed handles. Match on `PreparedReal::F32` or `PreparedReal::F64` at setup. Each branch takes ordinary inputs and returns observations of its concrete type. Fixed-width declarations require no match.
+**Resolve once** · A [prepared result](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/src/binding/program.rs) pairs the plan with its original typed handles. Match on `PreparedReal::F32` or `PreparedReal::F64` at setup. Each branch takes ordinary inputs and returns observations of its concrete type. Fixed-width declarations require no match.
 
 ```rust
 let declaration = Real::unbound().allow_representation(F32).declare(&model)?;
@@ -18,7 +18,7 @@ match declaration.prepare(&context, estimate_recurring_ps)? {
 }
 ```
 
-The [precision checks](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/tests/representations.rs) cover input reuse, checkpoint compatibility, declaration failures and arithmetic errors. Preparing a declaration again at the same width preserves its field identities. Checkpoints require the same preparation. Execution never changes width to recover from failure.
+The [precision checks](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/tests/representations.rs) cover input reuse, checkpoint compatibility, declaration failures and arithmetic errors. Preparing a declaration again at the same width preserves its field identities. Checkpoints require the same preparation. Execution never changes width to recover from failure.
 
 General scalar and tensor arithmetic currently runs on the host. The [paired workload qualification](IMPLEMENTATION-PLAN.md#backend-and-planner-qualification) covers the specified spring-chain operations and revisions only.
 
@@ -57,7 +57,7 @@ The reason is numerical reproducibility. Adding 1 to 16,777,216 produces 16,777,
 
 #### Explicit combinations for a joint plan
 
-When several groups can use different representations in one plan, the caller authorizes complete combinations. The [combination example](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/examples/combinations.rs) declares one formula over two group types. Every listed result variant determines one ordered tuple and carries the original handles after selection.
+When several groups can use different representations in one plan, the caller authorizes complete combinations. The [combination example](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/examples/combinations.rs) declares one formula over two group types. Every listed result variant determines one ordered tuple and carries the original handles after selection.
 
 ```rust
 enum Precision {
@@ -73,7 +73,7 @@ let declaration = Real::combinations()
     .declare(&Pair)?;
 ```
 
-The [permission list](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/docs/CONTRACT.md#combining-independent-real-groups) starts empty. A group may contain multiple operands at one common width. Only listed combinations can compete under the joint memory and device grant. A requirement for a missing combination fails before declaration. A preference for a missing combination appears in the resolution report. Neither permits mixing entries from different combinations. The planner evaluates eligible complete plans once at preparation and keeps list order on exact ties.
+The [permission list](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/docs/CONTRACT.md#combining-independent-real-groups) starts empty. A group may contain multiple operands at one common width. Only listed combinations can compete under the joint memory and device grant. A requirement for a missing combination fails before declaration. A preference for a missing combination appears in the resolution report. Neither permits mixing entries from different combinations. The planner evaluates eligible complete plans once at preparation and keeps list order on exact ties.
 
 To see why joint permission matters, start two scalar fields at 16,777,216 and increment each by 1 in its own transition. After one step, read both fields, explicitly widen any f32 observations to f64 and sum them. The fixed-width programs give the following results with the current host planner.
 
@@ -84,15 +84,21 @@ To see why joint permission matters, start two scalar fields at 16,777,216 and i
 | f64 | f32 | 24 bytes | 33,554,433 | 1 |
 | f32 | f32 | 16 bytes | 33,554,432 | 2 |
 
-For an absolute error budget of 1, either field individually can use f32. Choosing f32 for both exceeds the budget. The planner receives these restrictions explicitly and performs no numerical error inference. The [combination tests](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/tests/combinations.rs) verify that a 16-byte grant fails for this list. Only an explicit fourth entry can permit the all-f32 result.
+For an absolute error budget of 1, either field individually can use f32. Choosing f32 for both exceeds the budget. The planner receives these restrictions explicitly and performs no numerical error inference. The [combination tests](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/tests/combinations.rs) verify that a 16-byte grant fails for this list. Only an explicit fourth entry can permit the all-f32 result.
 
 #### Calibration and replay
 
-The [calibration example](https://github.com/dingyisun0101/staged-math/blob/2b87c64379598119be26d804c44a8a9a580cb61e/examples/combinations.rs) prefers the all-f64 combination. At 24 bytes the two permitted mixed assignments compete. If projections are unavailable, each performs one warmup and three measured batches with both observations. At 32 bytes the preference resolves the choice directly. At 16 bytes every permitted candidate fails. The latter two cases require no trials.
+The [calibration example](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/examples/combinations.rs) prefers the all-f64 combination. At 24 bytes the two permitted mixed assignments compete. If projections are unavailable, each performs one warmup and three measured batches with both observations. At 32 bytes the preference resolves the choice directly. At 16 bytes every permitted candidate fails. The latter two cases require no trials.
 
 A fresh timing comparison may select a different permitted assignment. In a local repeatability check of this small example, eight new execution contexts selected the two assignments three and five times respectively. Repreparing with the same context and declaration preserved all eight choices and required zero additional trial steps. This checks selection behavior only. It provides no evidence that either assignment runs faster under load.
 
-The combined sum hides which field lost one unit. To replay a particular assignment across new declarations, record the ordered widths in a stable application format and request them with `Required`. Do not persist process-local Rust type identifiers. Both assignments reproduced their respective field values in four fresh preparations each without calibration. Full bitwise replay also requires the other [fixed configuration facts](IMPLEMENTATION-PLAN.md#verification-and-performance-baselines).
+The combined sum hides which field lost one unit. Use [`ExperimentPrecision`](https://github.com/dingyisun0101/staged-math/blob/2fafab02ea8de089c47ed695dc8766b11b1b04de/docs/CONTRACT.md#freezing-precision-for-an-experiment) when one numerical assignment must survive new declarations and process launches. The first successful `prepare_for` fixes the complete assignment. Before execution the application saves its experiment ID, model revision and ordered group names with stable `f32` or `f64` tokens. The application supplies the revision and the meaning of each group. Rust type identifiers stay local to a process.
+
+On replay, restore the record against the expected identifiers and pass it to `prepare_for`. Only the recorded assignment can be declared. Recheck permissions, requirements, provider availability and resource limits. A failed check stops preparation and leaves the record intact. Replay skips the recurring cost estimator and calibration. A fresh plan has its own handles and checkpoint identity. Full bitwise replay also requires the other [fixed configuration facts](IMPLEMENTATION-PLAN.md#verification-and-performance-baselines).
+
+In a two-process check, the example performed eight setup steps under a 24-byte grant and recorded `x=f64`, `y=f32`. Replay under a 32-byte grant performed zero setup trials. Both launches produced `[16777217, 16777216]` even though the second could fit the preferred all-f64 assignment. A fresh experiment may choose the other mixed assignment.
+
+The initial resource grant matters. In a separate check with tied recurring estimates, preparing the 32-byte case first froze the preferred all-f64 assignment. The 24-byte case then failed with `MemoryLimit`. Preparing the 24-byte case first in a new experiment selected the first approved mixed assignment, which also fit the 32-byte case. The current interface evaluates the grant supplied for initial preparation. It has no information about later cases in a parameter sweep.
 
 **Check** · Verify that an operation restricted to real operands rejects a complex argument at compile time. Prepare separate real declarations with different supported width requirements and verify that each retains its requested width. Offer both widths under a grant that can hold only the f32 plan. Verify that default and automatic bindings fail and that explicit f32 permission admits the smaller plan.
 
