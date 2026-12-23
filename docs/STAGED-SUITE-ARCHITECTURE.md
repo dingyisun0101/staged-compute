@@ -247,6 +247,8 @@ Preserve the approved models, historical source revisions, fixtures and qualific
 
 Require bitwise replay within a fixed configuration. For stochastic work, the seed, method, mapping versions and logical draw coordinates are part of the scientific input. Changing worker scheduling must preserve indexed random words. Across configurations, use the [replay rules](IMPLEMENTATION-PLAN.md#verification-and-performance-baselines) to distinguish exact results from floating-point comparisons with predeclared tolerances. Verify correctness before qualifying performance.
 
+Declare the [random stream relationships](MATH-DESIGN.md#experiment-randomness) independently of resource selection. Derive streams once from the experiment seed and stable case and replicate identities. Only an explicitly shared comparison group pairs corresponding draws across cases. Preserve the resolved seeds, purposes, mapping and algorithm versions alongside the experiment. A shared precision or schedule creates no pairing.
+
 ## Performance acceptance
 
 For the same amount of completed work, divide staged recurring time by native recurring time. **The target ratio is 1.00. The one-sided 95% upper confidence bound must be at most 1.10.** Apply the ceiling before rounding. Median overhead can guide development. Formal acceptance requires the bound.

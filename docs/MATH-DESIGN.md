@@ -22,6 +22,16 @@ The [precision checks](https://github.com/dingyisun0101/staged-math/blob/224c93c
 
 General scalar and tensor arithmetic currently runs on the host. The [paired workload qualification](IMPLEMENTATION-PLAN.md#backend-and-planner-qualification) covers the specified spring-chain operations and revisions only.
 
+## Experiment randomness
+
+The standalone [indexed interface](https://github.com/dingyisun0101/staged-math/blob/e6987626fb510e7e1ddd31ff15f46013d7d4d16d/docs/RANDOM.md) resolves an explicit experiment seed with stable case and replicate identifiers. Each case declares independent randomness or an explicit paired comparison group. Seed derivation uses separate coordinates for independent case labels and paired group labels. A paired group shares the same words at matching replicates and logical events. Each distinct replicate has its own seed. Input order and the presence of unrelated cases leave resolved seeds unchanged.
+
+Resolve purpose names and historical numbers before execution. Register reserved purposes as well as application purposes. Reject conflicting names, numeric identities, stream assignments and unintended seed collisions. The application saves a versioned canonical record before launching any case. Restoration rederives the seeds and rejects incomplete, unsupported or inconsistent records. The direct IndexedSplitMix64 v1 interface preserves a supplied seed verbatim.
+
+The [CPU comparison](https://github.com/dingyisun0101/staged-math/blob/e6987626fb510e7e1ddd31ff15f46013d7d4d16d/docs/RANDOM.md#pinned-physics-in-parallel-comparison) checks indexed words against an independent scalar expression and samples against [Physics in Parallel](verification/pip-replay.md). The [deferred walk](https://github.com/dingyisun0101/staged-math/blob/e6987626fb510e7e1ddd31ff15f46013d7d4d16d/tests/indexed_run.rs) checks observation, failure and checkpoint continuation. The [device check](https://github.com/dingyisun0101/staged-physics/blob/25730616824d325e0b42688880a16b4d4fef2865/docs/CONTRACT.md#indexed-replay-across-devices) compares both widths under different CUDA launch shapes. Raw words, uniform bits and discrete selections match on the tested CPU and GPU. Native normal transforms reproduce their own bits within each configuration. They sometimes round differently across devices.
+
+These checks concern indexed replay. Statistical quality, stateful stream continuation and sustained timing have separate evidence requirements under [V01–V03](IMPLEMENTATION-PLAN.md#verification-and-performance-baselines).
+
 ## Defining mathematical values
 
 ### M01 · Evaluate derived expressions against current state by default
