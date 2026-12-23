@@ -152,6 +152,28 @@ Observation, plan inspection and rejected integration trials leave committed sto
 
 **Check** · Compare raw words with an independent reference, then compare distributions, event choices and complete trajectories separately. Vary worker counts, chunking and evaluation order for indexed draws. Compare uninterrupted execution with repeated calls, extra observations, rejected trials and checkpoint continuation. Test incompatible mappings, domain collisions and exhausted counters. Require distinct evidence for statistical quality and for exact replay.
 
+### V02 · Qualify sustained runtime with a one-sided confidence bound
+
+For each matched comparison, measure the ratio of staged to native recurring time for the same completed work. Native parity is the optimization target. Formal acceptance requires the **one-sided 95% upper confidence bound** on that ratio to be **at most 1.10** before rounding. The equivalent upper bound on overhead is 10%. A median is useful during development and cannot establish qualification on its own.
+
+Before timing, specify the workload, warm-up, pairing and run order, independent repetitions, statistic, confidence procedure and stopping rule. Use complete workload repetitions as the sampling units. Repeated steps within a single run share its execution conditions. Keep the raw timings and report setup, recurring work and completion separately under the [performance accounting rules](STAGED-SUITE-ARCHITECTURE.md#performance-acceptance).
+
+**Check** · A median overhead of 8% with a 12% upper bound is inconclusive. Follow the predefined sampling plan for any additional measurements. An upper bound of exactly 10% meets the timing rule. A bound above 10% that rounds to 10% does not.
+
+### V03 · Qualify the planner against the fastest eligible native strategy
+
+Qualify each backend separately against its optimized native counterpart. Also qualify the planner on the complete workload under the requested policy. Record the effective constraints, available resources, eligible native strategies and actual dispatch. Eligibility follows the scientific and resource contracts, independently of which strategies the planner chose to explore.
+
+| Policy | Native reference for the complete workload |
+| --- | --- |
+| `Required` | Fastest eligible strategy satisfying every mandatory constraint. |
+| `Preferred` | Fastest eligible strategy honoring the feasible preferences after enforcing all requirements. |
+| `Automatic` | Fastest eligible strategy across the granted resources, including any applicable inherited constraints and preferences. |
+
+Declare the native candidates before measurement. Include applicable CPU, GPU and mixed strategies with the same starting data residency and required observations. Charge each strategy for its own recurring transfers and synchronization. Compare complete strategies using repeated measurements. A single fastest sample or a planner cost estimate cannot establish the reference. Apply V02 against each eligible reference so a slower comparison cannot hide a faster alternative. Leave missing comparisons unqualified.
+
+**Check** · Consider illustrative recurring times of 80 seconds for native CPU, 100 seconds for native GPU and 105 seconds for staged GPU. The GPU comparison gives 5% overhead. If `Automatic` selects GPU while both devices are eligible, the planner comparison gives 31.25% overhead against CPU. With `Required(Gpu)` or a feasible `Preferred(Gpu)`, the CPU strategy is ineligible. These point estimates illustrate reference selection. Formal acceptance still requires V02.
+
 ## Implementation sequence
 
 1. Exercise the [compute interface](#compute-interface) with the [standalone consumer](#first-standalone-compute-consumer).

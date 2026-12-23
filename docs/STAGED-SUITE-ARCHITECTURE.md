@@ -137,7 +137,7 @@ The first chain describes an independent result. The second declares an update o
 
 ### F12 · Require native-comparable performance under load
 
-Target native parity. Allow at most **10% additional sustained execution time** for each representative workload on each backend under evaluation. Compare CPU execution with an optimized native CPU implementation and GPU execution with an optimized native GPU implementation. Match the hardware, scientific semantics, precision, stochastic requirements, inputs, useful work, observation cadence and resource limits. A speedup on one workload or backend cannot compensate for a shortfall on another.
+Target native parity. Allow at most **10% additional sustained execution time** for each representative workload. Qualify CPU and GPU execution separately against their optimized native counterparts. Independently qualify the planner against the fastest eligible native strategy under the requested policy. Match the hardware, scientific semantics, precision, stochastic requirements, inputs, useful work, observation cadence and resource limits. A speedup on one workload or backend cannot compensate for a shortfall on another.
 
 **Check** · Report startup, recurring cost and full workload cost separately. Apply the [performance acceptance rule](#performance-acceptance) to each matched pair. Leave unmeasured cases explicitly unqualified.
 
@@ -243,7 +243,9 @@ Require bitwise replay within a fixed configuration. For stochastic work, the se
 
 ## Performance acceptance
 
-For the same amount of completed work, divide staged recurring time by native recurring time. **The target ratio is 1.00 and the acceptance ceiling is 1.10, inclusive.** Apply the ceiling before rounding. For a native recurring time of 100 seconds, a staged time of 110 seconds meets the ceiling and 111 seconds exceeds it.
+For the same amount of completed work, divide staged recurring time by native recurring time. **The target ratio is 1.00. The one-sided 95% upper confidence bound must be at most 1.10.** Apply the ceiling before rounding. Median overhead can guide development. Formal acceptance requires the bound.
+
+Use the [qualification rules for timing and native references](IMPLEMENTATION-PLAN.md#verification-and-performance-baselines) for each backend and execution policy. An `Automatic` run is compared against the fastest eligible native strategy, even when the staged planner selected a different device. A backend can meet its own target while automatic placement misses the target.
 
 For a fixed number of equivalent steps, comparing recurring time per step gives the same ratio. If reporting throughput, divide native throughput by staged throughput to recover the time ratio. Wait for all work required for completion before stopping the timer.
 
@@ -274,6 +276,6 @@ The following details remain open within the agreed architecture.
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
 - **Math and physics** · Exact Rust signatures, representation selection syntax and method-specific error and retry policies.
 - **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
-- **Verification** · Workload sizes, representative repetition counts, native comparators, numerical tolerances and the timing protocol for estimating uncertainty.
+- **Verification** · Workload sizes, native implementations, numerical tolerances and the sampling and estimation procedure for the one-sided bound.
 
 The [implementation plan](IMPLEMENTATION-PLAN.md) keeps three independent repositories with one public crate each. It starts with the compute interfaces and standalone consumers, then exercises one path through math and physics before expanding coverage.
