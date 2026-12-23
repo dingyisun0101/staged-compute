@@ -2,6 +2,12 @@
 
 This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M06 cover axes, mathematical roles and rank. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
 
+## Implementation status
+
+The [host math contract](https://github.com/dingyisun0101/staged-math/blob/cf741ee37b93a8be15388c78bdf3a3dd02553068/docs/CONTRACT.md) covers live and initial expressions, exact conversions, independently typed declarations, axis permutations and checked roles. The [scalar checks](https://github.com/dingyisun0101/staged-math/blob/cf741ee37b93a8be15388c78bdf3a3dd02553068/tests/scalars.rs) and [tensor checks](https://github.com/dingyisun0101/staged-math/blob/cf741ee37b93a8be15388c78bdf3a3dd02553068/tests/tensors.rs) exercise the public API. The [example](https://github.com/dingyisun0101/staged-math/blob/cf741ee37b93a8be15388c78bdf3a3dd02553068/examples/tensor.rs) aligns two instrument readings and updates one input.
+
+The current typed declarations fix storage width when the field is created. Selecting among several widths during preparation as described in M02 remains open. General scalar and tensor arithmetic currently runs on the host. The [paired workload qualification](IMPLEMENTATION-PLAN.md#backend-and-planner-qualification) covers the specified spring-chain operations and revisions only.
+
 ## Defining mathematical values
 
 ### M01 · Evaluate derived expressions against current state by default
