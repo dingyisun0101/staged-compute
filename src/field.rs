@@ -1,0 +1,153 @@
+use crate::{Error, Result};
+use std::{
+    alloc::Layout,
+    any::Any,
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    marker::PhantomData,
+    sync::Arc,
+};
+
+/// A host element whose bits can be copied independently. Consumers supply all arithmetic.
+pub trait Element: Copy + Default + Send + Sync + 'static {}
+impl<T: Copy + Default + Send + Sync + 'static> Element for T {}
+
+/// Opaque identity kept alive by every binding, declaration and preparation that uses it.
+#[derive(Clone, Debug)]
+pub(crate) struct Id(Arc<()>);
+
+impl Id {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(()))
+    }
+}
+impl PartialEq for Id {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for Id {}
+impl Hash for Id {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::ptr::hash(Arc::as_ptr(&self.0), state);
+    }
+}
+
+/// The only stored field representation is Vec<T>. Erasure happens at buffer granularity.
+pub(crate) trait Storage: Any + Send + Sync {
+    fn duplicate(&self) -> Buffer;
+}
+
+pub(crate) type Buffer = Box<dyn Storage>;
+
+impl<T: Element> Storage for Vec<T> {
+    fn duplicate(&self) -> Buffer {
+        Box::new(self.clone())
+    }
+}
+
+/// Id, layout and allocation are fixed before binding any numerical state.
+pub(crate) struct Descriptor {
+    pub(crate) id: Id,
+    shape: Box<[usize]>,
+    len: usize,
+    pub(crate) bytes: usize,
+    allocate: fn(usize) -> Result<Buffer>,
+}
+
+impl Descriptor {
+    pub(crate) fn workspace(&self) -> Result<Buffer> {
+        (self.allocate)(self.len)
+    }
+}
+
+/// A typed declaration. Two fields of identical size still have distinct identities.
+pub struct Field<T: Element> {
+    pub(crate) desc: Arc<Descriptor>,
+    invariant: PhantomData<fn(T) -> T>,
+}
+
+impl<T: Element> Field<T> {
+    /// Declare exact ordered extents. An empty shape represents a single scalar.
+    pub fn new(shape: impl Into<Box<[usize]>>) -> Result<Self> {
+        let shape = shape.into();
+        let len = shape
+            .iter()
+            .try_fold(1usize, |n, &dim| n.checked_mul(dim))
+            .ok_or(Error::SizeOverflow)?;
+        let bytes = Layout::array::<T>(len)
+            .map_err(|_| Error::SizeOverflow)?
+            .size();
+        let desc = Descriptor {
+            id: Id::new(),
+            shape,
+            len,
+            bytes,
+            allocate: |len| {
+                let mut data = Vec::new();
+                data.try_reserve_exact(len)
+                    .map_err(|_| Error::AllocationFailed)?;
+                data.resize(len, T::default());
+                Ok(Box::new(data))
+            },
+        };
+        Ok(Self {
+            desc: Arc::new(desc),
+            invariant: PhantomData,
+        })
+    }
+
+    /// Ordered extents used by every plan that references this field.
+    pub fn shape(&self) -> &[usize] {
+        &self.desc.shape
+    }
+}
+
+/// Data keyed by original declaration, independent of any plan's slot order.
+#[derive(Default)]
+pub struct Inputs {
+    pub(crate) values: HashMap<Id, Buffer>,
+}
+
+impl Inputs {
+    /// Start an empty collection, including before a program exists.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Bind a vector or array to a rank-one field of exactly the same element type.
+    ///
+    /// ```compile_fail
+    /// use staged_compute::{Field, Inputs};
+    /// let x = Field::<f64>::new([2]).unwrap();
+    /// Inputs::new().bind(&x, [1_f32, 2_f32]).unwrap();
+    /// ```
+    pub fn bind<T: Element>(&mut self, field: &Field<T>, source: impl Into<Vec<T>>) -> Result<()> {
+        let data = source.into();
+        self.bind_shaped(field, [data.len()], data)
+    }
+
+    /// Bind a flat buffer with explicit ordered extents. Invalid bindings preserve prior values.
+    pub fn bind_shaped<T: Element>(
+        &mut self,
+        field: &Field<T>,
+        shape: impl AsRef<[usize]>,
+        source: impl Into<Vec<T>>,
+    ) -> Result<()> {
+        if shape.as_ref() != field.shape() {
+            return Err(Error::ShapeMismatch);
+        }
+        let data = source.into();
+        if data.len() != field.desc.len {
+            return Err(Error::LengthMismatch);
+        }
+        let entry = self.values.entry(field.desc.id.clone());
+        match entry {
+            std::collections::hash_map::Entry::Occupied(_) => Err(Error::DuplicateBinding),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(Box::new(data));
+                Ok(())
+            }
+        }
+    }
+}

@@ -4,6 +4,14 @@ Phase 2 translates the [suite architecture](STAGED-SUITE-ARCHITECTURE.md) into i
 
 ## Repository and crate structure
 
+The isolated `codex/refactor` worktrees start from the committed revisions below. The original checkouts retain their local edits.
+
+| Repository | Branch point |
+| --- | --- |
+| staged-compute | `54b461f007e517c407771caa23cdada607ff9d21` |
+| staged-math | `bee204c9946d732e0f8b1ce9cdf5b8a8020ad08a` |
+| staged-physics | `90703681de200e04fce7d039f77a79d0194b061f` |
+
 ### R01 · Keep three independent repositories
 
 Each library owns its public API, Cargo manifest, documentation, examples, tests and release process. Users can build and consume each layer without checking out a higher layer or a shared parent workspace. Scientific Workflow remains a separate application integration.

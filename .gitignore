@@ -1,6 +1,7 @@
 /target/
+/legacy/target/
+/legacy/vendor/cubecl-cpu/Cargo.lock
+/legacy/vendor/cubecl-cpu/target/
+/legacy/tests/native-workflow/target/
 **/__pycache__/
 *.pyc
-/vendor/cubecl-cpu/Cargo.lock
-/vendor/cubecl-cpu/target/
-/tests/native-workflow/target/
