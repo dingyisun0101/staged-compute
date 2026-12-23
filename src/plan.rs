@@ -15,6 +15,7 @@ use std::{
 #[derive(Default)]
 pub struct Program {
     groups: Vec<Transition>,
+    candidate: Option<crate::provider::Candidate>,
     retained: Vec<Retention>,
     policies: Policies,
     pub(crate) fixture: Option<crate::Fixture>,
@@ -44,8 +45,31 @@ impl Program {
     #[must_use]
     pub fn transition(mut self, transition: Transition) -> Self {
         self.changed();
+        // A whole-program implementation cannot cover a later appended effect.
+        self.candidate = None;
         self.groups.push(transition);
         self
+    }
+
+    /// Offer a resident implementation for all transitions currently declared,
+    /// including their ordering and validation rules. Adding another transition
+    /// discards the offer. Retained measurements must also be supported.
+    pub fn with_device_block<B: crate::DeviceBlock, P: Send + Sync + 'static>(
+        mut self,
+        fields: crate::DeviceBindings<B>,
+        prepare: impl Fn() -> Result<P> + Send + Sync + 'static,
+        instantiate: impl Fn(&P, crate::DeviceInputs<'_>) -> Result<B> + Send + Sync + 'static,
+    ) -> Result<Self> {
+        if self.candidate.is_some() {
+            return Err(Error::IncompatibleProvider);
+        }
+        self.candidate = Some(fields.candidate(
+            self.groups.iter().flat_map(|g| &g.updates),
+            prepare,
+            instantiate,
+        )?);
+        self.changed();
+        Ok(self)
     }
 
     /// Plan a live observation or capture a historical value during instantiation.
@@ -100,38 +124,47 @@ impl Program {
                 Retained {
                     slots,
                     snapshot,
+                    reduction: None,
                     operations: item.operations.clone(),
                 },
             );
         }
         data.lower(&self.groups)?;
         data.assign_workspaces()?;
-        // The current resident ABI covers exactly one pair and its own reductions.
-        // Multiple host instructions remain fully general.
-        let candidate = match self.groups.as_slice() {
-            [group] => group.candidate.as_ref().filter(|gpu| {
-                let op = &group.updates[0];
-                self.retained.iter().all(|m| {
-                    m.capability.as_ref() == Some(&gpu.id)
-                        && m.inputs
-                            .iter()
-                            .map(|f| &f.id)
-                            .eq(op.inputs.iter().map(|f| &f.id))
-                })
-            }),
-            _ => None,
-        };
-        for (index, op) in self.groups.iter().flat_map(|g| &g.updates).enumerate() {
-            let device =
-                context.resolve(&self.policies, op.name, &op.policies, candidate, &mut data)?;
-            data.instructions[index].device = device;
-        }
-        if candidate.is_none() {
+        // A candidate owns the whole ordered schedule. Admit every retained
+        // measurement, resolve one placement and charge the block exactly once.
+        let candidate = self
+            .candidate
+            .as_ref()
+            .or(match self.groups.as_slice() {
+                [group] => group.candidate.as_ref(),
+                _ => None,
+            })
+            .filter(|gpu| self.retained.iter().all(|m| gpu.reduction(m).is_some()));
+        let operations = self.groups.iter().flat_map(|g| &g.updates);
+        if let Some(gpu) = candidate {
+            for item in &self.retained {
+                data.retained
+                    .get_mut(&item.id)
+                    .expect("registered measurement")
+                    .reduction = gpu.reduction(item);
+            }
+            let local = operations
+                .map(|op| (op.name, &op.policies))
+                .collect::<Vec<_>>();
+            let device = context.resolve(&self.policies, &local, Some(gpu), &mut data)?;
+            for instruction in &mut data.instructions {
+                instruction.device = device;
+            }
+        } else {
+            for (index, op) in operations.enumerate() {
+                data.instructions[index].device =
+                    context.resolve(&self.policies, &[(op.name, &op.policies)], None, &mut data)?;
+            }
             for item in &self.retained {
                 context.resolve(
                     &self.policies,
-                    item.name,
-                    &Policies::default(),
+                    &[(item.name, &Policies::default())],
                     None,
                     &mut data,
                 )?;
@@ -210,6 +243,7 @@ impl Instruction {
 pub(crate) struct Retained {
     pub(crate) slots: Box<[usize]>,
     pub(crate) snapshot: Option<usize>,
+    pub(crate) reduction: Option<usize>,
     pub(crate) operations: Arc<[&'static str]>,
 }
 
@@ -424,7 +458,7 @@ impl Plan {
         &self.inner.fallbacks
     }
     /// Private version slots sharing storage, in execution order. Each pair
-    /// identifies the prior last owner and its next use. Resident pairs manage
+    /// identifies the prior last owner and its next use. Resident blocks manage
     /// their own workspaces and have no host moves.
     pub fn workspace_reuse(&self) -> &[(usize, usize)] {
         &self.inner.moves

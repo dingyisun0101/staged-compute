@@ -202,7 +202,7 @@ The first prescribed method is [BAOAB](https://github.com/dingyisun0101/staged-m
 
 The [combined example](https://github.com/dingyisun0101/staged-physics/blob/2c7af54f9c65aac6e18af0ceeed9ee44963e4f0b/examples/langevin.rs) saved at step 19 and resumed in a new host process through step 64. The library example and a fresh consumer using the linked Git revisions produced the same final bytes as uninterrupted execution. On this configuration the SHA-256 digest was `1d72267dc2d3ada9a2b9a9b18ad26c50d81afa0d53b0c1252d3051a7a6b6ee75`.
 
-These stochastic transitions currently run on the host. The [resident pair interface](../src/provider.rs) accepts two fields and one scalar of the same type. BAOAB also needs an immutable integer seed and a mutable event coordinate alongside its real fields. A separate impulse adds its own sampling state. Preserve the types and include every logical field in checkpoint and failure handling. Resident execution, equilibrium statistics and sustained timing require separate evidence. The W01 benchmark remains deterministic.
+The [resident block interface](../src/provider.rs) now binds arbitrary typed inputs and state. The [mixed-field checks](../tests/bindings.rs) cover registration, placement, observation and checkpoint recovery using a test provider. BAOAB also needs an immutable integer seed and a mutable event coordinate alongside its real fields. A separate impulse adds its own sampling state. Resident execution, equilibrium statistics and sustained timing require separate evidence. The W01 benchmark remains deterministic.
 
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 
@@ -268,7 +268,7 @@ The [public spring-chain example](https://github.com/dingyisun0101/staged-physic
 
 The [matched W01 results](https://github.com/dingyisun0101/staged-physics/blob/e4699596052a7540ff9286e1036720152db34a80/docs/W01-RESULTS.md) satisfy G01 for the two specified workloads and the recorded i9-13900KF and RTX 4090 configuration. The [fixed protocol](https://github.com/dingyisun0101/staged-physics/blob/e4699596052a7540ff9286e1036720152db34a80/verification/w01/QUALIFICATION.md) uses 19 complete randomized rounds per workload and the same deterministic input and output contract. Every output digest matched. All 16 one-sided bounds passed, including the comparison with a split-domain mixed native implementation. The maximum bound was 1.08834 on the large four-worker CPU case. The [raw timings](https://github.com/dingyisun0101/staged-physics/blob/e4699596052a7540ff9286e1036720152db34a80/docs/verification/w01-paired.json) preserve setup, recurring and completion times separately.
 
-Automatic placement selected resident CUDA for both sustained workloads. The current planner chooses between a host implementation and one registered resident pair. The mixed implementation is an independent comparator. The evidence covers this operation set and grant. New operations, grants, hardware and stochastic workloads need their own verification.
+Automatic placement selected resident CUDA for both sustained workloads. The current planner chooses between a host implementation and one registered resident block. The mixed implementation is an independent comparator. The evidence covers this operation set and grant. New operations, grants, hardware and stochastic workloads need their own verification.
 
 ## Validation before expansion
 

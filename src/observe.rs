@@ -139,7 +139,7 @@ impl<R: Clone + Send + Sync + 'static> Measurement<R> {
 impl<T: Element> Measurement<T> {
     /// Identify a scalar reduction whose operation owner also supplies device code.
     #[must_use]
-    pub fn with_device_reduction(mut self, key: &crate::PairCapability<T>) -> Self {
+    pub fn with_device_reduction(mut self, key: &crate::ReductionKey<T>) -> Self {
         self.capability = Some(key.id.clone());
         self
     }
@@ -190,11 +190,11 @@ impl<R: Clone + Send + Sync + 'static> Observable for Measurement<R> {
                 .clone());
         }
         if let Some(block) = &run.resident {
-            if prepared.is_none() {
-                return Err(Error::NotRetained);
-            }
+            let index = prepared
+                .and_then(|r| r.reduction)
+                .ok_or(Error::NotRetained)?;
             return block
-                .reduce()?
+                .reduce(index)?
                 .downcast_ref::<R>()
                 .cloned()
                 .ok_or(Error::IncompatibleProvider);

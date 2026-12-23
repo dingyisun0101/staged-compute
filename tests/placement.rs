@@ -1,18 +1,11 @@
 //! Exercise the provider protocol with a deliberately failing device test double.
 use staged_compute::*;
-use std::sync::Arc;
 
-struct Broken(Vec<u32>);
-impl DevicePair<u32> for Broken {
+struct Broken(Vec<u32>, Vec<u32>);
+impl DeviceBlock for Broken {
     fn advance(&mut self, _: u64) -> Result<()> {
         self.0.fill(99);
         Err(Error::Kernel("partial device write"))
-    }
-    fn read(&self, _: PairField) -> Result<Vec<u32>> {
-        Ok(self.0.clone())
-    }
-    fn reduce(&self) -> Result<u32> {
-        Ok(self.0.iter().sum())
     }
 }
 
@@ -21,9 +14,14 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
     let mut x = Field::<u32>::new([2])?;
     let mut y = Field::<u32>::new([2])?;
     let p = Field::<u32>::new([])?;
-    let key = PairCapability::default();
+    let key = ReductionKey::default();
     let sum = Measurement::new("sum", (&x, &y, &p), |(x, _, _)| Ok(x.iter().sum::<u32>()))
         .with_device_reduction(&key);
+    let mut fields = DeviceBindings::<Broken>::new("mock", 2, 64);
+    let a = fields.state(&x, [2], |g| Ok(g.0.clone()))?;
+    let b = fields.state(&y, [2], |g| Ok(g.1.clone()))?;
+    fields.input(&p, [])?;
+    fields.reduction(&key, (&x, &y, &p), |g| Ok(g.0.iter().sum()))?;
     let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
         a.overwrite_pair(
             &mut b,
@@ -36,9 +34,11 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
             |_, _, _, _, _| Err(Error::Kernel("host")),
         )
     })?
-    .with_device_pair(&key, (&x, &y, &p), "mock", 64, || {
-        Ok(Arc::new(|x, _, _| Ok(Box::new(Broken(x.to_vec())))))
-    })?;
+    .with_device_block(
+        fields,
+        || Ok(()),
+        move |_, inputs| Ok(Broken(inputs.get(&a)?.to_vec(), inputs.get(&b)?.to_vec())),
+    )?;
     let program = Program::declare().transition(step).retain(&sum);
     let cost = Projection {
         cpu_ps: 1000,
@@ -125,7 +125,7 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
     assert_eq!(run.observe(&x)?, [1, 2]);
 
     let other = Measurement::new("sum", (&x, &y, &p), |_| Ok(42_u32))
-        .with_device_reduction(&PairCapability::default());
+        .with_device_reduction(&ReductionKey::default());
     let incompatible = Program::declare().retain(&other);
     let prefer_gpu = context.clone().select_device(Preferred(Gpu));
     let choices = [("host only", &incompatible), ("resident", &program)];

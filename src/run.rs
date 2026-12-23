@@ -80,7 +80,10 @@ impl Plan {
             let mut initial = Vec::with_capacity(p.initializers.len());
             for (id, init) in &p.initializers {
                 if let Some(block) = &resident {
-                    initial.push(block.reduce()?);
+                    let index = p.retained[id]
+                        .reduction
+                        .ok_or(Error::IncompatibleProvider)?;
+                    initial.push(block.reduce(index)?);
                     continue;
                 }
                 initial.push(init(Frame {
@@ -134,7 +137,10 @@ impl Run {
             if let Err(cause) = block.advance(count) {
                 self.invalid = true;
                 return Err(Error::Execution {
-                    operation: p.instructions[0].name,
+                    operation: match p.instructions.as_slice() {
+                        [op] => op.name,
+                        _ => self.plan.provider(),
+                    },
                     completed_steps: self.completed,
                     cause: Box::new(cause),
                 });
@@ -217,11 +223,7 @@ impl Run {
         let Some(block) = &self.resident else {
             return Ok(None);
         };
-        match slot {
-            0 => block.read(crate::PairField::First).map(Some),
-            1 => block.read(crate::PairField::Second).map(Some),
-            _ => Ok(None),
-        }
+        block.read(slot)
     }
 
     /// Return an owned result at the current completed boundary.

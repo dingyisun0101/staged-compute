@@ -1,44 +1,31 @@
-//! A resident implementation of a paired transition and its associated scalar reduction.
+//! Typed declarations and preparation of a complete resident implementation.
+//! Each field has its own representation, shape and access role. No field
+//! discovery, name lookup or type dispatch occurs during advance.
 use crate::{
-    Element, Error, Result, Transition,
-    field::{Buffer, Id},
-    observe::Snapshot,
+    Element, Error, Field, ReadSet, Result, Transition,
+    field::{Buffer, Descriptor, Id},
+    observe::{Retention, Snapshot},
+    plan::Prepared,
     read::slice,
+    transition::Update,
 };
-use std::{marker::PhantomData, sync::Arc};
+use std::{collections::HashMap, marker::PhantomData, sync::Arc};
 
-/// One run's device buffers. Calls must complete synchronously. A failed advance
-/// invalidates the entire block until the run is restored from a checkpoint.
-pub trait DevicePair<T: Element> {
-    /// Advance both fields, preserving all intermediate dependencies.
+/// One run's resident storage. Advance all logical updates synchronously.
+/// Failure invalidates the block until a successful checkpoint restoration.
+pub trait DeviceBlock: 'static {
+    /// Finish the requested batch, preserving every logical step boundary.
     fn advance(&mut self, steps: u64) -> Result<()>;
-    /// Return one complete field in logical order.
-    fn read(&self, field: PairField) -> Result<Vec<T>>;
-    /// Reduce the current fields to the promised scalar, including readback.
-    fn reduce(&self) -> Result<T>;
 }
 
-/// Select a typed output without exposing device addresses.
-#[derive(Clone, Copy)]
-pub enum PairField {
-    /// First output of the paired transition.
-    First,
-    /// Second output of the paired transition.
-    Second,
-}
-
-/// Prepared code shared by runs. The inputs are two equal-length fields and a scalar.
-pub type PairFactory<T> =
-    Arc<dyn Fn(&[T], &[T], T) -> Result<Box<dyn DevicePair<T>>> + Send + Sync>;
-
-/// Capability shared by an operation owner and its equivalent reduction.
-/// Identity, ordered inputs and element type must all agree before fusion.
+/// An operation owner's promise that a specific reduction has equivalent
+/// host and device implementations over the same ordered dependencies.
 #[derive(Clone)]
-pub struct PairCapability<T: Element> {
+pub struct ReductionKey<T: Element> {
     pub(crate) id: Id,
     invariant: PhantomData<fn(T) -> T>,
 }
-impl<T: Element> Default for PairCapability<T> {
+impl<T: Element> Default for ReductionKey<T> {
     fn default() -> Self {
         Self {
             id: Id::new(),
@@ -47,90 +34,270 @@ impl<T: Element> Default for PairCapability<T> {
     }
 }
 
-/// Type erasure happens once at a device operation boundary.
+/// A typed entry in one block declaration. Even equal types and shapes from
+/// another declaration cannot be substituted during instantiation.
+#[derive(Clone)]
+pub struct DeviceField<T: Element> {
+    owner: Id,
+    index: usize,
+    invariant: PhantomData<fn(T) -> T>,
+}
+
+/// Borrowed numerical state at instantiation or restoration. A provider
+/// copies the required values into its own storage before returning.
+pub struct DeviceInputs<'a> {
+    owner: &'a Id,
+    slots: &'a [usize],
+    buffers: &'a [Buffer],
+}
+impl<'a> DeviceInputs<'a> {
+    /// Read the exact element type and count from a prepared binding.
+    /// A rank-zero field has one element.
+    pub fn get<T: Element>(&self, key: &DeviceField<T>) -> Result<&'a [T]> {
+        if self.owner != &key.owner {
+            return Err(Error::IncompatibleProvider);
+        }
+        Ok(slice(&self.buffers[self.slots[key.index]]))
+    }
+}
+
+type Readback<B> = Arc<dyn Fn(&B) -> Result<Buffer> + Send + Sync>;
+type Reduction<B> = Arc<dyn Fn(&B) -> Result<Snapshot> + Send + Sync>;
+
+/// Declare all dependencies of a resident block, in any order. Readback
+/// functions run only for a requested observation or checkpoint.
+pub struct DeviceBindings<B: DeviceBlock> {
+    owner: Id,
+    name: &'static str,
+    items: usize,
+    bytes: usize,
+    fields: Vec<Arc<Descriptor>>,
+    reads: Vec<Option<Readback<B>>>,
+    contracts: Vec<(Id, Vec<Id>)>,
+    reductions: Vec<Reduction<B>>,
+}
+
+impl<B: DeviceBlock> DeviceBindings<B> {
+    /// Use a stable provider name, the number of work items for the whole
+    /// block's cost projection and all per-run device and scratch bytes.
+    pub fn new(name: &'static str, items: usize, bytes: usize) -> Self {
+        Self {
+            owner: Id::new(),
+            name,
+            items,
+            bytes,
+            fields: Vec::new(),
+            reads: Vec::new(),
+            contracts: Vec::new(),
+            reductions: Vec::new(),
+        }
+    }
+
+    /// Register an immutable input. Its original binding remains authoritative.
+    pub fn input<T: Element>(
+        &mut self,
+        field: &Field<T>,
+        shape: impl AsRef<[usize]>,
+    ) -> Result<DeviceField<T>> {
+        self.add(field, shape.as_ref(), None)
+    }
+
+    /// Register a state field and its complete synchronous readback in logical
+    /// order. Both the initial binding and every readback use the same T.
+    pub fn state<T: Element>(
+        &mut self,
+        field: &Field<T>,
+        shape: impl AsRef<[usize]>,
+        read: impl Fn(&B) -> Result<Vec<T>> + Send + Sync + 'static,
+    ) -> Result<DeviceField<T>> {
+        let len = field.desc.layout().1;
+        self.add(
+            field,
+            shape.as_ref(),
+            Some(Arc::new(move |block| {
+                let values = read(block)?;
+                if values.len() != len {
+                    return Err(Error::LengthMismatch);
+                }
+                Ok(Box::new(values))
+            })),
+        )
+    }
+
+    /// Check exact ordered extents, including rank, before accepting a handle.
+    fn add<T: Element>(
+        &mut self,
+        field: &Field<T>,
+        shape: &[usize],
+        read: Option<Readback<B>>,
+    ) -> Result<DeviceField<T>> {
+        if field.shape() != shape {
+            return Err(Error::ShapeMismatch);
+        }
+        if self.fields.iter().any(|d| d.id == field.desc.id) {
+            return Err(Error::DuplicateBinding);
+        }
+        let index = self.fields.len();
+        self.fields.push(field.desc.clone());
+        self.reads.push(read);
+        Ok(DeviceField {
+            owner: self.owner.clone(),
+            index,
+            invariant: PhantomData,
+        })
+    }
+
+    /// Offer a typed scalar measurement. Dependencies must match the retained
+    /// measurement in identity and order. Different keys may return different types.
+    pub fn reduction<T: Element>(
+        &mut self,
+        key: &ReductionKey<T>,
+        fields: impl ReadSet,
+        evaluate: impl Fn(&B) -> Result<T> + Send + Sync + 'static,
+    ) -> Result<()> {
+        if self.contracts.iter().any(|(id, _)| id == &key.id) {
+            return Err(Error::DuplicateBinding);
+        }
+        let inputs = fields
+            .dependencies()
+            .0
+            .iter()
+            .map(|d| d.id.clone())
+            .collect();
+        self.contracts.push((key.id.clone(), inputs));
+        self.reductions
+            .push(Arc::new(move |b| Ok(Arc::new(evaluate(b)?))));
+        Ok(())
+    }
+
+    /// Bind exactly the declared logical reads and final writes. Repeated
+    /// ordered writes still need only one authoritative device field.
+    pub(crate) fn candidate<'a, P: Send + Sync + 'static>(
+        self,
+        updates: impl Iterator<Item = &'a Update>,
+        prepare: impl Fn() -> Result<P> + Send + Sync + 'static,
+        instantiate: impl Fn(&P, DeviceInputs<'_>) -> Result<B> + Send + Sync + 'static,
+    ) -> Result<Candidate> {
+        let mut roles = HashMap::new();
+        for op in updates {
+            for (i, field) in op.inputs.iter().enumerate() {
+                *roles.entry(field.id.clone()).or_insert(false) |= i < op.outputs;
+            }
+        }
+        if roles.is_empty()
+            || self.items == 0
+            || self.name.trim().is_empty()
+            || roles.len() != self.fields.len()
+            || self
+                .fields
+                .iter()
+                .zip(&self.reads)
+                .any(|(field, read)| roles.get(&field.id) != Some(&read.is_some()))
+            || self
+                .contracts
+                .iter()
+                .any(|(_, inputs)| inputs.iter().any(|id| !roles.contains_key(id)))
+        {
+            return Err(Error::IncompatibleProvider);
+        }
+        let instantiate = Arc::new(instantiate);
+        let reductions: Arc<[Reduction<B>]> = self.reductions.into();
+        let build = move |plan: &Prepared| -> Result<Arc<Factory>> {
+            let slots = plan.resolve_reads(&self.fields)?;
+            let mut outputs = vec![None; plan.fields.len()];
+            for (&slot, read) in slots.iter().zip(&self.reads) {
+                outputs[slot] = read.clone();
+            }
+            let outputs: Arc<[_]> = outputs.into();
+            let code = prepare()?;
+            let owner = self.owner.clone();
+            let instantiate = instantiate.clone();
+            let reductions = reductions.clone();
+            Ok(Arc::new(move |buffers| {
+                let block = instantiate(
+                    &code,
+                    DeviceInputs {
+                        owner: &owner,
+                        slots: &slots,
+                        buffers,
+                    },
+                )?;
+                Ok(Box::new(Bound {
+                    block,
+                    outputs: outputs.clone(),
+                    reductions: reductions.clone(),
+                }))
+            }))
+        };
+        Ok(Candidate {
+            name: self.name,
+            len: self.items,
+            bytes: self.bytes,
+            contracts: self.contracts,
+            prepare: Box::new(build),
+        })
+    }
+}
+
+/// Erasure is confined to one dispatch per batch and explicit readbacks.
 pub(crate) trait Resident {
     fn advance(&mut self, n: u64) -> Result<()>;
-    fn read(&self, field: PairField) -> Result<Buffer>;
-    fn reduce(&self) -> Result<Snapshot>;
+    fn read(&self, slot: usize) -> Result<Option<Buffer>>;
+    fn reduce(&self, index: usize) -> Result<Snapshot>;
 }
-struct Typed<T: Element>(Box<dyn DevicePair<T>>, usize);
-impl<T: Element> Resident for Typed<T> {
+struct Bound<B> {
+    block: B,
+    outputs: Arc<[Option<Readback<B>>]>,
+    reductions: Arc<[Reduction<B>]>,
+}
+impl<B: DeviceBlock> Resident for Bound<B> {
     fn advance(&mut self, n: u64) -> Result<()> {
-        self.0.advance(n)
+        self.block.advance(n)
     }
-    fn read(&self, field: PairField) -> Result<Buffer> {
-        let values = self.0.read(field)?;
-        if values.len() != self.1 {
-            return Err(Error::LengthMismatch);
-        }
-        Ok(Box::new(values))
+    fn read(&self, slot: usize) -> Result<Option<Buffer>> {
+        self.outputs[slot]
+            .as_ref()
+            .map(|read| read(&self.block))
+            .transpose()
     }
-    fn reduce(&self) -> Result<Snapshot> {
-        Ok(Arc::new(self.0.reduce()?))
+    fn reduce(&self, index: usize) -> Result<Snapshot> {
+        self.reductions[index](&self.block)
     }
 }
 
 pub(crate) type Factory = dyn Fn(&[Buffer]) -> Result<Box<dyn Resident>> + Send + Sync;
+type Prepare = dyn Fn(&Prepared) -> Result<Arc<Factory>> + Send + Sync;
 pub(crate) struct Candidate {
-    pub(crate) id: Id,
     pub(crate) name: &'static str,
     pub(crate) len: usize,
     pub(crate) bytes: usize,
-    pub(crate) prepare: Box<dyn Fn() -> Result<Arc<Factory>> + Send + Sync>,
+    contracts: Vec<(Id, Vec<Id>)>,
+    pub(crate) prepare: Box<Prepare>,
+}
+impl Candidate {
+    /// Resolve live and initial measurements to immutable callback indices.
+    pub(crate) fn reduction(&self, item: &Retention) -> Option<usize> {
+        self.contracts.iter().position(|(key, ids)| {
+            Some(key) == item.capability.as_ref()
+                && ids.iter().eq(item.inputs.iter().map(|field| &field.id))
+        })
+    }
 }
 
 impl Transition {
-    /// Offer an equivalent GPU implementation of one paired write. Validate the
-    /// ordered fields and scalar before accepting any provider-supplied code.
-    /// Device bytes must include every private buffer and reduction workspace.
-    pub fn with_device_pair<T: Element>(
+    /// Offer a complete equivalent implementation of this transition. The
+    /// prepare callback runs once if selected. Instantiation runs for each
+    /// new or restored run. Only DeviceBlock::advance runs in the step loop.
+    pub fn with_device_block<B: DeviceBlock, P: Send + Sync + 'static>(
         mut self,
-        capability: &PairCapability<T>,
-        fields: (&crate::Field<T>, &crate::Field<T>, &crate::Field<T>),
-        name: &'static str,
-        bytes: usize,
-        prepare: impl Fn() -> Result<PairFactory<T>> + Send + Sync + 'static,
+        fields: DeviceBindings<B>,
+        prepare: impl Fn() -> Result<P> + Send + Sync + 'static,
+        instantiate: impl Fn(&P, DeviceInputs<'_>) -> Result<B> + Send + Sync + 'static,
     ) -> Result<Self> {
-        let [op] = self.updates.as_slice() else {
-            return Err(Error::IncompatibleProvider);
-        };
-        let (x, y, p) = fields;
-        if self.candidate.is_some()
-            || op.outputs != 2
-            || op.inputs.len() != 3
-            || op
-                .inputs
-                .iter()
-                .zip([x, y, p])
-                .any(|(a, b)| a.id != b.desc.id)
-            || x.shape().len() != 1
-            || x.shape() != y.shape()
-            || !p.shape().is_empty()
-            || x.desc.id == y.desc.id
-            || x.shape()[0] == 0
-        {
+        if self.candidate.is_some() {
             return Err(Error::IncompatibleProvider);
         }
-        let len = x.shape()[0];
-        let build = move || {
-            let create = prepare()?;
-            let instantiate: Arc<Factory> = Arc::new(move |inputs| {
-                let pair = create(
-                    slice(&inputs[0]),
-                    slice(&inputs[1]),
-                    slice::<T>(&inputs[2])[0],
-                )?;
-                Ok(Box::new(Typed(pair, len)))
-            });
-            Ok(instantiate)
-        };
-        self.candidate = Some(Candidate {
-            id: capability.id.clone(),
-            name,
-            len,
-            bytes,
-            prepare: Box::new(build),
-        });
+        self.candidate = Some(fields.candidate(self.updates.iter(), prepare, instantiate)?);
         Ok(self)
     }
 }

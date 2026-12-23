@@ -1,6 +1,6 @@
 # Standalone compute contract
 
-This page covers the host executor and resident pair interface on `codex/refactor`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
+This page covers the host executor and typed resident block interface on `codex/refactor`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
 
 ## Declare data and operations
 
@@ -74,7 +74,11 @@ The [calibration tests](../tests/calibration.rs) verify budget checks, observati
 
 With the optional `parallel` feature, `cpu_workers(count)` creates a resident Rayon pool shared by plans prepared with that context. A paired `overwrite_pair` implementation receives disjoint output tiles and the complete immutable inputs. It must write every output on success. For a single pure paired instruction the supplied `Tile` bounds the output region and the number of equivalent steps allowed per dispatch. A failed multi-step tile has no published effects. The host retries from the same inputs one step at a time to locate the first failing boundary. A multi-instruction program always preserves single-step ordering. The caller thread waits for completion. General closures still execute once per operation.
 
-An operation owner can register a GPU factory through `with_device_pair`. A resident plan currently requires a single paired transition and one scalar input. Any retained reductions must carry its `PairCapability` and read exactly the same ordered fields. The owner guarantees numerical equivalence. A second operation or unrelated retained reduction prevents fusion. Only prepared measurements can be observed on a resident plan.
+An operation owner can offer a complete resident implementation through `Transition::with_device_block` or `Program::with_device_block`. The latter covers all existing transitions in order. Appending another transition discards that offer. A transition-level offer applies only when it covers the whole program. The owner guarantees equivalent numerical rules, publication boundaries and failure checks.
+
+Declare each field once in `DeviceBindings<B>`. Use `input` for immutable values and `state` for fields written at least once, with a typed callback returning their current contents. Registration checks ordered extents and identity. Attaching the block checks exact coverage and access roles. At preparation, compute resolves field slots, verifies every placement requirement and charges the whole block once. A retained scalar reduction needs its own `ReductionKey<T>` and the same ordered dependencies on both sides. An unsupported observation disqualifies the block.
+
+A selected provider prepares code once. At instantiation and restore, `DeviceInputs::get` accepts only typed keys from that declaration. The provider owns its storage and may retain scalar parameters directly. Each batch makes one `DeviceBlock::advance` call. Observations and checkpoints explicitly request readback and check its length. Immutable inputs keep their original host bindings. The [mixed-field tests](../tests/bindings.rs) exercise distinct integer and real values, reordered fields, multiple reductions, two transitions and repeated writes.
 
 `grant_gpu(projection)` enables eligible implementations. Compare the projected cost per step for the whole block using item count times each device's rate plus its fixed cost. Supply calibrated rates for the granted resources and amortize recurring observation, synchronization and transfer costs at the intended cadence. CPU wins a tie. Inspect `projected_costs()`, `provider()` and the device of each instruction. The provider prepares code once per plan. Runs own their own buffers. Device allocation errors at instantiation are returned to the caller.
 
@@ -89,7 +93,7 @@ Missing inputs fail with the affected plan slot. Every run owns its mutable stat
 
 The planner computes the last reader of each private version after resolving ordered and simultaneous dependencies. It reuses a flat allocation only for the same Rust element type and count, starting with the instruction after that last reader. Published state and pending final outputs remain protected. Inspect the ordered pairs of old and new logical slots with `plan.workspace_reuse()`. Only ownership of an allocation moves. Neither its contents nor its earlier mathematical identity become an implicit argument. A failed host step restores the workspace arrangement before it returns.
 
-A resident pair pays for host bindings, retained snapshots and its declared device buffers. The host executor's private outputs are excluded on that path. Each candidate must fit independently. The [lifetime checks](../tests/lifetimes.rs) exercise delayed reads and rollback. The [placement checks](../tests/placement.rs) cover admission and fallback at the exact memory limit.
+A resident block pays for host bindings, retained snapshots and its declared device buffers. The host executor's private outputs are excluded on that path. Each candidate must fit independently. The [lifetime checks](../tests/lifetimes.rs) exercise delayed reads and rollback. The [placement checks](../tests/placement.rs) cover admission and fallback at the exact memory limit.
 
 ## Execute, observe and restore
 

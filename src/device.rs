@@ -195,8 +195,7 @@ impl ExecutionContext {
     pub(crate) fn resolve(
         &self,
         program: &Policies,
-        operation: &'static str,
-        local: &Policies,
+        operations: &[(&'static str, &Policies)],
         candidate: Option<&crate::provider::Candidate>,
         data: &mut crate::plan::Prepared,
     ) -> Result<Device> {
@@ -204,7 +203,11 @@ impl ExecutionContext {
             .policies
             .scoped(Scope::Context)
             .chain(program.scoped(Scope::Program))
-            .chain(local.scoped(Scope::Operation(operation)));
+            .chain(
+                operations
+                    .iter()
+                    .flat_map(|(name, local)| local.scoped(Scope::Operation(name))),
+            );
         let mut required = None;
         let mut preferred = None;
         for (scope, selection) in policies.clone() {
@@ -253,7 +256,7 @@ impl ExecutionContext {
                 if !fits(host_bytes) {
                     reason = Reason::MemoryLimit;
                 }
-                match (gpu.prepare)() {
+                match (gpu.prepare)(data) {
                     Ok(factory) => {
                         data.factory = Some(factory);
                         data.provider = Some(gpu.name);
@@ -281,7 +284,10 @@ impl ExecutionContext {
                 && requested != chosen
             {
                 data.fallbacks.push(Fallback {
-                    operation,
+                    operation: match scope {
+                        Scope::Operation(name) => name,
+                        _ => operations[0].0,
+                    },
                     scope,
                     requested,
                     reason,

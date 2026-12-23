@@ -1,7 +1,6 @@
 //! Directional qualification through the public API, using a device test
 //! double. The physics crate exercises the same path with real CUDA kernels.
 use staged_compute::*;
-use std::sync::Arc;
 
 struct Pair {
     x: u64,
@@ -10,22 +9,13 @@ struct Pair {
     diverge: bool,
 }
 
-impl DevicePair<u64> for Pair {
+impl DeviceBlock for Pair {
     fn advance(&mut self, n: u64) -> Result<()> {
         for _ in 0..n {
             self.tick += 1;
             self.x += self.delta + u64::from(self.diverge && self.tick == 2);
         }
         Ok(())
-    }
-    fn read(&self, field: PairField) -> Result<Vec<u64>> {
-        Ok(vec![match field {
-            PairField::First => self.x,
-            PairField::Second => self.tick,
-        }])
-    }
-    fn reduce(&self) -> Result<u64> {
-        Ok(self.x)
     }
 }
 
@@ -43,10 +33,15 @@ impl Fixture {
         let mut x = Field::<u64>::new([1])?;
         let mut tick = Field::<u64>::new([1])?;
         let delta = Field::<u64>::new([])?;
-        let key = PairCapability::default();
+        let key = ReductionKey::default();
         let origin = Measurement::new("first", (&x, &tick, &delta), |(a, _, _)| Ok(a[0]))
             .with_device_reduction(&key)
             .at_initialization();
+        let mut fields = DeviceBindings::<Pair>::new("test-device", 1, 24);
+        let a = fields.state(&x, [1], |g| Ok(vec![g.x]))?;
+        let b = fields.state(&tick, [1], |g| Ok(vec![g.tick]))?;
+        let c = fields.input(&delta, [])?;
+        fields.reduction(&key, (&x, &tick, &delta), |g| Ok(g.x))?;
         let step = Transition::simultaneous((&mut x, &mut tick), |(mut a, mut b)| {
             a.update_pair_with(&mut b, "advance", &delta, |(x, t), d, (out, next)| {
                 out[0] = x[0] + d[0];
@@ -54,16 +49,18 @@ impl Fixture {
                 Ok(())
             })
         })?
-        .with_device_pair(&key, (&x, &tick, &delta), "test-device", 24, move || {
-            Ok(Arc::new(move |x, t, d| {
-                Ok(Box::new(Pair {
-                    x: x[0],
-                    tick: t[0],
-                    delta: d,
+        .with_device_block(
+            fields,
+            || Ok(()),
+            move |_, inputs| {
+                Ok(Pair {
+                    x: inputs.get(&a)?[0],
+                    tick: inputs.get(&b)?[0],
+                    delta: inputs.get(&c)?[0],
                     diverge,
-                }))
-            }))
-        })?;
+                })
+            },
+        )?;
         let context = ExecutionContext::declare()
             .grant_gpu(Projection {
                 cpu_ps: 10,
