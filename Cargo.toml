@@ -14,5 +14,6 @@ unsafe_code = "forbid"
 
 [workspace]
 members = ["tests/consumer"]
+default-members = [".", "tests/consumer"]
 exclude = ["legacy"]
 resolver = "3"

@@ -68,6 +68,13 @@ pub struct Field<T: Element> {
 }
 
 impl<T: Element> Field<T> {
+    /// Internal read handle for the lifetime of a transition declaration.
+    pub(crate) fn read_handle(&self) -> Self {
+        Self {
+            desc: self.desc.clone(),
+            invariant: PhantomData,
+        }
+    }
     /// Declare exact ordered extents. An empty shape represents a single scalar.
     pub fn new(shape: impl Into<Box<[usize]>>) -> Result<Self> {
         let shape = shape.into();

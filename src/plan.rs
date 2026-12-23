@@ -1,0 +1,265 @@
+use crate::{
+    Device, Element, Error, ExecutionContext, Fallback, Field, Measurement, Result, Selection,
+    Transition,
+    field::{Descriptor, Id},
+    observe::Retention,
+    transition::Kernel,
+};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    sync::Arc,
+};
+
+/// Independent descriptions composed in program order.
+#[derive(Default)]
+pub struct Program {
+    groups: Vec<Transition>,
+    retained: Vec<Retention>,
+    selection: Selection,
+}
+
+impl Program {
+    /// Begin a program without a plan or any bound data.
+    pub fn declare() -> Self {
+        Self::default()
+    }
+
+    /// Append an effect. Its writes are discovered even if no caller observes them.
+    #[must_use]
+    pub fn transition(mut self, transition: Transition) -> Self {
+        self.groups.push(transition);
+        self
+    }
+
+    /// Plan a live observation or capture a historical value during instantiation.
+    #[must_use]
+    pub fn retain<R: Copy + Send + Sync + 'static>(mut self, measurement: &Measurement<R>) -> Self {
+        if !self.retained.iter().any(|r| &r.id == measurement.id()) {
+            self.retained.push(measurement.retention());
+        }
+        self
+    }
+
+    /// Add a placement policy for all operations in this program.
+    #[must_use]
+    pub fn select_device(mut self, selection: Selection) -> Self {
+        self.selection = selection;
+        self
+    }
+
+    /// Resolve identities, logical versions, resource admission and placement once.
+    pub fn prepare(&self, context: &ExecutionContext) -> Result<Plan> {
+        let mut data = Prepared::default();
+        if self.groups.is_empty() && self.retained.is_empty() {
+            return Err(Error::EmptyTransition);
+        }
+        for group in &self.groups {
+            for update in &group.updates {
+                context.resolve(
+                    self.selection,
+                    update.name,
+                    update.selection,
+                    &mut data.fallbacks,
+                )?;
+                for desc in &update.inputs {
+                    data.register(desc)?;
+                }
+            }
+        }
+        for item in &self.retained {
+            context.resolve(
+                self.selection,
+                item.name,
+                Selection::Automatic,
+                &mut data.fallbacks,
+            )?;
+            for desc in item.inputs.iter() {
+                data.register(desc)?;
+            }
+            let slots = data.resolve_reads(&item.inputs)?;
+            let snapshot = if let Some(init) = &item.initial {
+                data.account(item.bytes)?;
+                let index = data.initializers.len();
+                data.initializers.push((item.id.clone(), init.clone()));
+                Some(index)
+            } else {
+                None
+            };
+            data.retained
+                .insert(item.id.clone(), Retained { slots, snapshot });
+        }
+        data.lower(&self.groups)?;
+        if let Some(limit) = context.limit
+            && data.bytes > limit
+        {
+            return Err(Error::MemoryLimit {
+                required: data.bytes,
+                limit,
+            });
+        }
+        Ok(Plan {
+            inner: Arc::new(data),
+        })
+    }
+}
+
+/// A single host dispatch. Read slots include the target's preceding version first.
+pub struct Instruction {
+    pub(crate) name: &'static str,
+    pub(crate) reads: Box<[usize]>,
+    pub(crate) target: usize,
+    pub(crate) invoke: Arc<Kernel>,
+}
+
+impl Instruction {
+    /// Consumer-supplied label.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+    /// Physical device chosen in preparation.
+    pub fn device(&self) -> Device {
+        Device::Cpu
+    }
+    /// Input slots including any earlier versions needed by this instruction.
+    pub fn reads(&self) -> &[usize] {
+        &self.reads
+    }
+    /// Authoritative field slot this instruction will advance.
+    pub fn target(&self) -> usize {
+        self.target
+    }
+}
+
+/// A prepared observation uses published slots, independent of intermediate version numbers.
+pub(crate) struct Retained {
+    pub(crate) slots: Box<[usize]>,
+    pub(crate) snapshot: Option<usize>,
+}
+
+/// Fields occupy the first slots. Each instruction then writes a fresh private version.
+/// Publication swaps the final versions into the first slots only after checked completion.
+#[derive(Default)]
+pub(crate) struct Prepared {
+    slots: HashMap<Id, usize>,
+    pub(crate) fields: Vec<Arc<Descriptor>>,
+    pub(crate) instructions: Vec<Instruction>,
+    pub(crate) publications: Vec<(usize, usize)>,
+    pub(crate) retained: HashMap<Id, Retained>,
+    pub(crate) initializers: Vec<(Id, Arc<crate::observe::Initializer>)>,
+    fallbacks: Vec<Fallback>,
+    bytes: usize,
+}
+
+impl Prepared {
+    fn account(&mut self, bytes: usize) -> Result<()> {
+        self.bytes = self.bytes.checked_add(bytes).ok_or(Error::SizeOverflow)?;
+        Ok(())
+    }
+
+    fn register(&mut self, desc: &Arc<Descriptor>) -> Result<()> {
+        if let Entry::Vacant(slot) = self.slots.entry(desc.id.clone()) {
+            slot.insert(self.fields.len());
+            self.fields.push(desc.clone());
+            self.account(desc.bytes)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn resolve_reads(&self, inputs: &[Arc<Descriptor>]) -> Result<Box<[usize]>> {
+        inputs
+            .iter()
+            .map(|d| self.slots.get(&d.id).copied().ok_or(Error::UnknownField))
+            .collect()
+    }
+
+    /// Ordered writes become visible immediately in the private version table.
+    /// Simultaneous writes become visible together at the end of the group.
+    fn lower(&mut self, groups: &[Transition]) -> Result<()> {
+        let count = self.fields.len();
+        let mut current: Vec<_> = (0..count).collect();
+        for group in groups {
+            let start = self.instructions.len();
+            for op in &group.updates {
+                let target = self.slots[&op.target.id];
+                let reads = op
+                    .inputs
+                    .iter()
+                    .map(|d| current[self.slots[&d.id]])
+                    .collect();
+                self.account(op.target.bytes)?;
+                if group.ordered {
+                    current[target] = count + self.instructions.len();
+                }
+                self.instructions.push(Instruction {
+                    name: op.name,
+                    reads,
+                    target,
+                    invoke: op.invoke.clone(),
+                });
+            }
+            if !group.ordered {
+                for (i, op) in self.instructions.iter().enumerate().skip(start) {
+                    current[op.target] = count + i;
+                }
+            }
+        }
+        self.publications = current
+            .into_iter()
+            .enumerate()
+            .filter(|(target, last)| target != last)
+            .collect();
+        Ok(())
+    }
+}
+
+/// Immutable plan. Clones share the resolved program, never the run's writable storage.
+#[derive(Clone)]
+pub struct Plan {
+    pub(crate) inner: Arc<Prepared>,
+}
+
+impl Plan {
+    /// Resolve a declaration by identity, independent of its shape.
+    pub fn slot<T: Element>(&self, field: &Field<T>) -> Option<usize> {
+        self.inner.slots.get(&field.desc.id).copied()
+    }
+    /// Number of fields that must be bound, including read-only dependencies.
+    pub fn input_count(&self) -> usize {
+        self.inner.fields.len()
+    }
+    /// Distinct fields advanced by one complete step.
+    pub fn state_count(&self) -> usize {
+        self.inner.publications.len()
+    }
+    /// Whether this plan writes the given identity.
+    pub fn is_state<T: Element>(&self, field: &Field<T>) -> bool {
+        self.slot(field)
+            .is_some_and(|slot| self.inner.publications.iter().any(|&(i, _)| i == slot))
+    }
+    /// Count of explicitly retained observations, counted once per identity.
+    pub fn retained_count(&self) -> usize {
+        self.inner.retained.len()
+    }
+    /// Resolve a retained measurement to the published slots it reads.
+    pub fn retained_reads<R: Copy + Send + Sync + 'static>(
+        &self,
+        measurement: &Measurement<R>,
+    ) -> Option<&[usize]> {
+        self.inner
+            .retained
+            .get(measurement.id())
+            .map(|r| r.slots.as_ref())
+    }
+    /// Host instructions in execution order.
+    pub fn instructions(&self) -> &[Instruction] {
+        &self.inner.instructions
+    }
+    /// Unmet preferences and the applicable reason for each dispatch.
+    pub fn fallbacks(&self) -> &[Fallback] {
+        &self.inner.fallbacks
+    }
+    /// Logical numerical storage per run, including all private outputs.
+    pub fn storage_bytes(&self) -> usize {
+        self.inner.bytes
+    }
+}

@@ -1,0 +1,178 @@
+use crate::{
+    Element, Error, Field, ReadSet, Result, Selection,
+    field::{Buffer, Descriptor},
+    read::{Frame, slice},
+};
+use std::{any::Any, cell::RefCell, sync::Arc};
+
+/// An erased call acts on whole buffers. No type lookup occurs per element.
+pub(crate) type Kernel = dyn Fn(&[Buffer], &[usize], &mut Buffer) -> Result<()> + Send + Sync;
+
+/// A logical update before placement and version resolution.
+pub(crate) struct Update {
+    pub(crate) name: &'static str,
+    pub(crate) target: Arc<Descriptor>,
+    pub(crate) inputs: Vec<Arc<Descriptor>>,
+    pub(crate) selection: Selection,
+    pub(crate) invoke: Arc<Kernel>,
+}
+
+/// Accumulates operations only while the declaration closure is running.
+pub struct Draft(RefCell<Vec<Update>>);
+
+/// Scoped write authority for a single field. These handles cannot outlive the declaration.
+pub struct State<'a, T: Element> {
+    field: Field<T>,
+    draft: &'a Draft,
+    selection: Selection,
+}
+
+impl<T: Element> State<'_, T> {
+    /// Read this identity from a sibling operation in the same declaration.
+    pub fn read(&self) -> &Field<T> {
+        &self.field
+    }
+
+    /// Set placement for subsequent operations on this scoped target.
+    pub fn select_device(&mut self, selection: Selection) -> &mut Self {
+        self.selection = selection;
+        self
+    }
+
+    /// Declare a kernel over the previous field and a separate, default-filled output.
+    /// A returned error discards all writes in this step.
+    pub fn update(
+        &mut self,
+        name: &'static str,
+        kernel: impl Fn(&[T], &mut [T]) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<()> {
+        self.update_with(name, (), move |old, (), out| kernel(old, out))
+    }
+
+    /// Declare additional read dependencies. Kernels must be deterministic functions of their
+    /// inputs and immutable parameters, with no externally visible side effects.
+    pub fn update_with<R: ReadSet>(
+        &mut self,
+        name: &'static str,
+        reads: R,
+        kernel: impl for<'a> Fn(&[T], R::Slices<'a>, &mut [T]) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<()> {
+        let mut inputs = reads.dependencies().0;
+        inputs.insert(0, self.field.desc.clone());
+        let invoke = move |buffers: &[Buffer], slots: &[usize], output: &mut Buffer| {
+            let old = slice(&buffers[slots[0]]);
+            let data: &mut dyn Any = output.as_mut();
+            let out = data
+                .downcast_mut::<Vec<T>>()
+                .expect("prepared output matches target type");
+            // A failed kernel may have left arbitrary bytes in its private output.
+            out.fill(T::default());
+            kernel(
+                old,
+                R::decode(Frame {
+                    buffers,
+                    slots: &slots[1..],
+                }),
+                out,
+            )
+        };
+        self.draft.0.borrow_mut().push(Update {
+            name,
+            target: self.field.desc.clone(),
+            inputs,
+            selection: self.selection,
+            invoke: Arc::new(invoke),
+        });
+        Ok(())
+    }
+}
+
+mod private {
+    pub trait Sealed {}
+}
+
+/// Mutable declarations authorized for a transition. Tuples compose independent targets.
+pub trait Targets: private::Sealed {
+    /// Temporary state handles with the same structure as the supplied declarations.
+    type Handles<'a>;
+
+    #[doc(hidden)]
+    fn open(self, draft: &Draft) -> Self::Handles<'_>;
+}
+
+impl<T: Element> private::Sealed for &mut Field<T> {}
+impl<T: Element> Targets for &mut Field<T> {
+    type Handles<'a> = State<'a, T>;
+    fn open(self, draft: &Draft) -> Self::Handles<'_> {
+        State {
+            field: self.read_handle(),
+            draft,
+            selection: Selection::Automatic,
+        }
+    }
+}
+
+macro_rules! targets {
+    ($($index:tt : $t:ident),+) => {
+        impl<$($t:Targets),+> private::Sealed for ($($t,)+) {}
+        impl<$($t:Targets),+> Targets for ($($t,)+) {
+            type Handles<'a> = ($($t::Handles<'a>,)+);
+            fn open(self,draft:&Draft) -> Self::Handles<'_> {($(self.$index.open(draft),)+)}
+        }
+    };
+}
+targets!(0:A, 1:B);
+targets!(0:A, 1:B, 2:C);
+targets!(0:A, 1:B, 2:C, 3:D);
+
+/// A complete group of writes. Declaration never invokes the numerical kernels.
+///
+/// ```compile_fail
+/// use staged_compute::{Field,Transition};
+/// let x = Field::<u32>::new([3]).unwrap();
+/// Transition::ordered(&x, |mut state| state.update("write", |_,_| Ok(()))).unwrap();
+/// ```
+pub struct Transition {
+    pub(crate) ordered: bool,
+    pub(crate) updates: Vec<Update>,
+}
+
+impl Transition {
+    /// Later operations read earlier outputs in declaration order.
+    pub fn ordered<T: Targets>(
+        targets: T,
+        build: impl FnOnce(T::Handles<'_>) -> Result<()>,
+    ) -> Result<Self> {
+        Self::declare(true, targets, build)
+    }
+
+    /// Every operation reads the starting versions. Writing a field twice is invalid.
+    pub fn simultaneous<T: Targets>(
+        targets: T,
+        build: impl FnOnce(T::Handles<'_>) -> Result<()>,
+    ) -> Result<Self> {
+        Self::declare(false, targets, build)
+    }
+
+    fn declare<T: Targets>(
+        ordered: bool,
+        targets: T,
+        build: impl FnOnce(T::Handles<'_>) -> Result<()>,
+    ) -> Result<Self> {
+        let draft = Draft(RefCell::new(Vec::new()));
+        build(targets.open(&draft))?;
+        let updates = draft.0.into_inner();
+        if updates.is_empty() {
+            return Err(Error::EmptyTransition);
+        }
+        if !ordered {
+            let mut seen = std::collections::HashSet::new();
+            for op in &updates {
+                if !seen.insert(&op.target.id) {
+                    return Err(Error::ConflictingWrites);
+                }
+            }
+        }
+        Ok(Self { ordered, updates })
+    }
+}
