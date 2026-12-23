@@ -137,9 +137,9 @@ The first chain describes an independent result. The second declares an update o
 
 ### F12 · Require native-comparable performance under load
 
-Assess every representative workload separately against an optimized native implementation specialized for the same task. Match the scientific semantics, precision, stochastic requirements, inputs, work performed, observation cadence and resource limits. A speedup on one workload cannot compensate for a shortfall on another.
+Target native parity. Allow at most **10% additional sustained execution time** for each representative workload on each backend under evaluation. Compare CPU execution with an optimized native CPU implementation and GPU execution with an optimized native GPU implementation. Match the hardware, scientific semantics, precision, stochastic requirements, inputs, useful work, observation cadence and resource limits. A speedup on one workload or backend cannot compensate for a shortfall on another.
 
-**Check** · Report startup, recurring cost and full workload cost separately. Apply the sustained performance criterion described below. Leave unmeasured cases explicitly unqualified.
+**Check** · Report startup, recurring cost and full workload cost separately. Apply the [performance acceptance rule](#performance-acceptance) to each matched pair. Leave unmeasured cases explicitly unqualified.
 
 ## Technical decisions
 
@@ -239,9 +239,11 @@ Preserve the approved models, historical source revisions, fixtures and qualific
 
 ## Performance acceptance
 
-The unit of comparison is a **completed workload**. For sustained runs, compare the cost per completed step or the throughput of a fixed amount of useful work. Compare equal observation schedules and wait for any outstanding work required for completion before stopping the timer.
+For the same amount of completed work, divide staged recurring time by native recurring time. **The target ratio is 1.00 and the acceptance ceiling is 1.10, inclusive.** Apply the ceiling before rounding. For a native recurring time of 100 seconds, a staged time of 110 seconds meets the ceiling and 111 seconds exceeds it.
 
-For adaptive integration, match the physical time interval, error criteria and required observations. Include rejected trials in recurring cost. Report accepted steps and rejected trials separately so that different step sizes remain visible in the comparison.
+For a fixed number of equivalent steps, comparing recurring time per step gives the same ratio. If reporting throughput, divide native throughput by staged throughput to recover the time ratio. Wait for all work required for completion before stopping the timer.
+
+For adaptive integration, compare recurring time over the same physical time interval with matched error criteria and required observations. The methods may take different numbers of steps. Include rejected trials in recurring cost and report accepted steps and rejected trials separately.
 
 | Cost | Accounting rule |
 | --- | --- |
@@ -249,11 +251,11 @@ For adaptive integration, match the physical time interval, error criteria and r
 | Recurring work | Include all repeated dispatch, validation, allocation, synchronization, transfers, numerical work and required observations. A recurring cost counts here even when the implementation calls it initialization. |
 | Completion | Report one-time final output and teardown separately. Include them in the complete workload measurement. Count any recurring portion in sustained cost. |
 
-For a run of N steps, report total time as setup plus recurring work across N steps plus one-time completion. For the sustained comparison, divide the recurring cost by N and compare against the same measurement for the native implementation. A ratio of 1 means equal cost per step. A ratio below 1 favors the staged implementation.
+Report total time as setup plus recurring work plus one-time completion. Only recurring work enters the sustained time ratio.
 
 A short, isolated job dominated by startup is diagnostic. A production workload that repeatedly creates short-lived instances must include those launches in its throughput measurement. A small numerical operation repeated in a hot loop likewise counts in full. The distinction follows the workload's repetition pattern.
 
-Define representative workloads, comparison tolerances, a timing protocol and the quantitative parity threshold before qualification. Record inputs, versions, compiler settings, hardware, resource limits, actual providers, transfers and numerical checks. Historical timings help diagnose regressions. Qualification requires a matched native comparison for each workload.
+Define representative workloads, numerical tolerances and a timing protocol that accounts for measurement uncertainty before qualification. Record inputs, versions, compiler settings, hardware, resource limits, actual providers, transfers and numerical checks. Historical timings help diagnose regressions. Qualification requires numerical agreement and a matched native comparison for each workload and backend. A CPU fallback provides no GPU qualification.
 
 ## Details for library design
 
@@ -268,6 +270,6 @@ The following details remain open within the agreed architecture.
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
 - **Math and physics** · Exact Rust signatures, selection argument syntax and method-specific error and retry policies.
 - **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
-- **Verification** · Workload sizes, representative repetition counts, native comparators, numerical comparisons, timing uncertainty and the permitted sustained performance gap.
+- **Verification** · Workload sizes, representative repetition counts, native comparators, numerical tolerances and the timing protocol for estimating uncertainty.
 
 The proposed implementation sequence starts with the compute contracts, then exercises one path through math and physics before expanding coverage. This lets a small cross-library example test the interface boundaries while they are inexpensive to revise.
