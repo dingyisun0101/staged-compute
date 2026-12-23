@@ -285,7 +285,7 @@ The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
 - **Math and physics** · Exact Rust signatures, representation selection syntax and method-specific error and retry policies.
-- **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
+- **Execution and recovery** · Concrete backend interfaces, diagnostic fields, and compatibility across providers beyond the [portable checkpoint contract](CONTRACT.md#portable-checkpoints).
 - **Verification** · Workload sizes, native implementations, numerical tolerances and the sampling and estimation procedure for the one-sided bound.
 
 The [implementation plan](IMPLEMENTATION-PLAN.md) keeps three independent repositories with one public crate each. It starts with the compute interfaces and standalone consumers, then exercises a [coupled spring chain](IMPLEMENTATION-PLAN.md#first-cross-library-workload) through all three libraries. [Expansion requires qualification](IMPLEMENTATION-PLAN.md#validation-before-expansion) of CPU execution, GPU execution and automatic placement.

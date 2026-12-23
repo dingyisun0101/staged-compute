@@ -94,6 +94,21 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
     inputs.bind_shaped(&p, [], [0])?;
     let mut run = plan.instantiate(inputs)?;
     let saved = run.checkpoint()?;
+    let schema = |plan: &Plan| -> Result<_> {
+        let mut schema = plan.checkpoint_schema("mock-pair", 1)?;
+        schema.field("left", &x)?;
+        schema.field("right", &y)?;
+        schema.field("parameter", &p)?;
+        Ok(schema)
+    };
+    let archive = schema(&plan)?.export(&saved)?;
+    assert!(matches!(
+        schema(&fallback)?.import(&archive),
+        Err(Error::IncompatibleCheckpoint)
+    ));
+    let rebuilt = program.prepare(&context)?;
+    let resumed = schema(&rebuilt)?.import(&archive)?.into_run()?;
+    assert_eq!(resumed.observe(&sum)?, 3);
     assert_eq!(run.observe(&sum)?, 3);
     assert!(matches!(
         run.execute_steps(64),

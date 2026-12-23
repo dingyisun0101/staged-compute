@@ -97,6 +97,8 @@ Ordinary execution requires no per-step snapshot. On failure, report the cause, 
 
 At a valid completed boundary, the caller can capture an independent checkpoint. Compute captures and validates the authoritative values, completed step count, logical event coordinates and other state required for continuation. Indexed draws have no cursor to save. Preserve any pending noise required by the method with its accepted state. Math and physics declare the numerical and physical state their algorithms require. Scientific Workflow chooses checkpoint timing, persistence and recovery policy.
 
+Use plan identity for ordinary local snapshots. For restart, a [portable schema](CONTRACT.md#portable-checkpoints) explicitly binds model revision and stable logical names to fields and retained initial observations. Reconstruct a local checkpoint only after verifying the complete archive against the new preparation. Restart preserves initial observations without reevaluating them. Provider and device changes are rejected by the v1 contract.
+
 Restore only compatible checkpoints. Ensure that outstanding work from the failed execution cannot modify restored storage. Publish the restored state only after validation succeeds. Resume from the saved boundary, including its stochastic coordinates. A failed restore cannot make an invalid run usable.
 
 **Check** · Save a checkpoint after step 6,000. Confirm step 6,326, then inject a partial write during step 6,327 that leaves state uncertain. Verify the reported progress and invalidation. Reject an incompatible checkpoint. Restore the saved checkpoint, execute 4,000 steps and compare the result and stochastic progression at step 10,000 with an uninterrupted reference.

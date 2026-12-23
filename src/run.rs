@@ -27,14 +27,7 @@ impl Plan {
     pub fn instantiate<'a>(&self, inputs: impl Into<Bindings<'a>>) -> Result<Run> {
         let p = &self.inner;
         let mut inputs = inputs.into();
-        let slots = if p.factory.is_some() {
-            p.fields.len()
-        } else {
-            p.instructions
-                .last()
-                .map_or(p.fields.len(), |op| op.outputs().end)
-        };
-        let mut buffers = Vec::with_capacity(slots);
+        let mut buffers = Vec::with_capacity(self.run_slots());
         for (slot, desc) in p.fields.iter().enumerate() {
             let data = match &mut inputs {
                 Bindings::Borrowed(source) => {
@@ -44,6 +37,29 @@ impl Plan {
             };
             buffers.push(data.ok_or(Error::MissingBinding { slot })?);
         }
+        self.build_run(buffers, None)
+    }
+
+    /// Reserve the same slot table for new and resumed runs.
+    fn run_slots(&self) -> usize {
+        let p = &self.inner;
+        if p.factory.is_some() {
+            p.fields.len()
+        } else {
+            p.instructions
+                .last()
+                .map_or(p.fields.len(), |op| op.outputs().end)
+        }
+    }
+
+    /// Only fresh runs evaluate initial measurements. Resumption recovers
+    /// the saved values even if evaluating them on the current state fails.
+    fn build_run(
+        &self,
+        mut buffers: Vec<Buffer>,
+        saved: Option<(u64, Vec<Snapshot>)>,
+    ) -> Result<Run> {
+        let p = &self.inner;
         if p.factory.is_none() {
             let mut moves = p.moves.iter().peekable();
             for op in &p.instructions {
@@ -58,22 +74,27 @@ impl Plan {
             .as_ref()
             .map(|create| create(&buffers))
             .transpose()?;
-        let mut initial = Vec::with_capacity(p.initializers.len());
-        for (id, init) in &p.initializers {
-            if let Some(block) = &resident {
-                initial.push(block.reduce()?);
-                continue;
+        let (completed, initial) = if let Some(saved) = saved {
+            saved
+        } else {
+            let mut initial = Vec::with_capacity(p.initializers.len());
+            for (id, init) in &p.initializers {
+                if let Some(block) = &resident {
+                    initial.push(block.reduce()?);
+                    continue;
+                }
+                initial.push(init(Frame {
+                    buffers: &buffers,
+                    slots: &p.retained[id].slots,
+                })?);
             }
-            initial.push(init(Frame {
-                buffers: &buffers,
-                slots: &p.retained[id].slots,
-            })?);
-        }
+            (0, initial)
+        };
         Ok(Run {
             plan: self.clone(),
             buffers,
             initial,
-            completed: 0,
+            completed,
             resident,
             invalid: false,
         })
@@ -255,13 +276,24 @@ impl Run {
 
 /// An independent in-memory snapshot tied to one preparation and its clones.
 pub struct Checkpoint {
-    plan: Plan,
-    fields: Vec<Buffer>,
-    initial: Vec<Snapshot>,
-    completed: u64,
+    pub(crate) plan: Plan,
+    pub(crate) fields: Vec<Buffer>,
+    pub(crate) initial: Vec<Snapshot>,
+    pub(crate) completed: u64,
 }
 
 impl Checkpoint {
+    /// Move the saved fields into a new run of this checkpoint's plan.
+    /// Rebuild private workspace and device storage without rerunning initializers.
+    pub fn into_run(self) -> Result<Run> {
+        let mut fields = self.fields;
+        fields
+            .try_reserve_exact(self.plan.run_slots() - fields.len())
+            .map_err(|_| Error::AllocationFailed)?;
+        self.plan
+            .build_run(fields, Some((self.completed, self.initial)))
+    }
+
     /// Completed boundary this snapshot will restore.
     pub fn completed_steps(&self) -> u64 {
         self.completed

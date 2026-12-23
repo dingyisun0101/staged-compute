@@ -8,6 +8,8 @@ When estimates for competing plans are incomplete, the owner can supply [represe
 
 For workloads sharing a single numerical choice, [prepare the declared sweep](docs/CONTRACT.md#one-choice-for-a-declared-sweep) before launching any case. The planner checks every grant and minimizes the projected recurring cost over the expected steps.
 
+Use a [portable checkpoint](docs/CONTRACT.md#portable-checkpoints) to resume in a newly prepared plan after restart. A versioned schema maps logical names to typed declarations. Local snapshots require no schema.
+
 ## Try the consumer
 
 Use the pinned Rust 1.100.1 toolchain from this directory.

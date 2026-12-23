@@ -113,6 +113,11 @@ impl<R: Clone + Send + Sync + 'static> Measurement<R> {
         &self.id
     }
 
+    /// The declaration fixes the full payload size of a scalar or array snapshot.
+    pub(crate) fn payload_bytes(&self) -> usize {
+        self.bytes
+    }
+
     pub(crate) fn retention(&self) -> Retention {
         let initial = self.initial.then(|| {
             let evaluate = self.evaluate.clone();

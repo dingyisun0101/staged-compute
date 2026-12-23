@@ -97,10 +97,33 @@ A resident pair pays for host bindings, retained snapshots and its declared devi
 
 `run.observe(&field)` returns an independent host vector. A `Measurement` evaluates on the current values. Use `Measurement::new` for copyable values or `Measurement::array` for an owned vector with a declared length. Retaining an initial array charges the entire payload. Each observation returns an independent copy. On the host, a late live observation can resolve fields already in the plan. Retain a live measurement before preparation to resolve its slots once. Retain the separate handle returned by `at_initialization()` to capture its value during instantiation. Attempting to reconstruct an unretained initial value returns `NotRetained`.
 
-`checkpoint()?` copies the published fields, preserves initial observations and records the completed step count. `restore` accepts checkpoints from the same plan or its clones, including another run of that plan. It verifies compatibility before copying into the existing field buffers. A different preparation is rejected. Checkpoints are in-memory values. A device block reports validated progress at synchronous batch boundaries. On execution failure, `is_valid()` becomes false. Further execution, observation and checkpoint creation fail. Restore drops the old device allocation and reconstructs it from the compatible checkpoint before permitting access. The confirmed count alone does not imply recoverable state. Persistent encoding and adaptive control remain outside this implementation.
+`checkpoint()?` copies the published fields, preserves initial observations and records the completed step count. `restore` accepts checkpoints from the same plan or its clones, including another run of that plan. It verifies compatibility before copying into the existing field buffers. A different preparation is rejected. Checkpoints are in-memory values. A device block reports validated progress at synchronous batch boundaries. On execution failure, `is_valid()` becomes false. Further execution, observation and checkpoint creation fail. Restore drops the old device allocation and reconstructs it from the compatible checkpoint before permitting access. The confirmed count alone does not imply recoverable state. For a different preparation use the portable interface below.
 
-For [indexed randomness](MATH-DESIGN.md#experiment-randomness), supply the seed and logical event coordinates as ordinary bindings or immutable plan parameters. Publish a changing coordinate together with its accepted result. Keep any pending model data needed for continuation in declared fields. Compute has no mutable random generator to capture. An experiment record reconstructs the draw assignment across processes. Resuming a simulation also requires its accepted state, which the current checkpoint can restore only under the original preparation.
+For [indexed randomness](MATH-DESIGN.md#experiment-randomness), supply the seed and logical event coordinates as ordinary bindings or immutable plan parameters. Publish a changing coordinate together with its accepted result. Keep any pending model data needed for continuation in declared fields. Compute has no mutable random generator to capture. An experiment record reconstructs the draw assignment across processes. A checkpoint supplies the accepted state for resuming a simulation.
 
 Use `Measurement::with_operations` and `State::update_chain` to preserve the ordered logical operation names within a single dispatch. Inspect them with `Plan::retained_operations` and `Instruction::operations`. Read slots refer to the actual inputs. Conversion rules and arithmetic belong to the operation owner. The [derived result checks](../tests/derived.rs) cover repeated reads, storage limits and checkpoint isolation.
+
+## Portable checkpoints
+
+Opt in by registering stable names on the [prepared plan](../src/portable/schema.rs). A name identifies the same logical quantity in every process. Declare each state field, read-only binding and retained initial measurement exactly once. Exclude live measurements and private workspace. The order of registration is immaterial.
+
+```rust
+let mut schema = plan.checkpoint_schema("walk", 1)?;
+schema.field("position", &position)?;
+schema.field("next-step", &tick)?;
+schema.field("seed", &seed)?;
+schema.initial("start", &initial)?;
+let bytes = schema.export(&run.checkpoint()?)?;
+```
+
+The application or Scientific Workflow stores the bytes. In a later process, declare the program and prepare a fresh plan, then repeat the schema registration with its own handles. Import checks the complete archive before returning a local checkpoint. Use `let mut resumed = schema.import(&bytes)?.into_run()?;` to transfer the saved values into a new run. To restore an existing run of the destination plan use `run.restore(&schema.import(&bytes)?)?;`. Initial measurements keep their original values. Creating a resumed run rebuilds temporary buffers and any resident backend from the restored data.
+
+The model owner supplies the model identifier and revision and must change them for incompatible changes in captured constants, equations, units, event interpretation, numerical environment or any other opaque kernel semantics. Compute cannot inspect Rust closures or establish the equivalence of two machines. Keep the precision and sampling records with the checkpoint. Use trusted checkpoint data from that model.
+
+The [v1 format](../src/portable/format.rs) requires the same provider and device selection, ordered logical operations, named reads and write versions, roles, fixed-width types, shapes and initial measurement dependencies. Changing slot numbers, allocation addresses or declaration order alone cannot change the canonical encoding. Exact UTF-8 names must be nonempty without surrounding whitespace or control characters. Unsupported types, duplicate names, aliases, foreign declarations and incomplete mappings fail explicitly.
+
+The [value codecs](../src/portable/codec.rs) preserve binary32 and binary64 bits, booleans and fixed-width signed and unsigned integers from 8 through 128 bits. Each payload uses little-endian values. Counts and the completed step number use u64. A CRC-32 checks for accidental damage. The destination declaration supplies all allocation sizes. Files, credentials, persistence and archival policy remain with the application. The schema, saved checkpoint and exported bytes are caller-owned. Encoding and validation run only on explicit export and import. Charge any periodic snapshots to the recurring workload.
+
+The [portable checks](../tests/portable.rs) cover rebinding to a different preparation, exact continuation, changed dependency versions, malformed archives and unsupported values. The [provider checks](../tests/placement.rs) also cover restoration into a rebuilt device block and rejection of an incompatible placement.
 
 See the [executable example](../src/lib.rs), [consumer](../tests/consumer/src/main.rs) and [acceptance checks](../tests/consumer/src/tests.rs).

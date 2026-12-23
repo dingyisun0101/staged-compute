@@ -95,8 +95,13 @@ pub enum Error {
     AllocationFailed,
     /// The requested batch would overflow the completed-step counter.
     StepOverflow,
-    /// A checkpoint belongs to a different preparation.
+    /// A local checkpoint belongs to a different preparation or the portable
+    /// contract differs from the expected model, provider or declared data.
     IncompatibleCheckpoint,
+    /// A portable checkpoint schema is incomplete or inconsistent.
+    CheckpointSchema(&'static str),
+    /// The checkpoint bytes are truncated, malformed or damaged.
+    InvalidCheckpoint,
     /// Consumer-defined validation failure.
     Kernel(&'static str),
     /// A host step or device batch failed. Check Run::is_valid before using state.

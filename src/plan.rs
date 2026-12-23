@@ -210,7 +210,7 @@ impl Instruction {
 pub(crate) struct Retained {
     pub(crate) slots: Box<[usize]>,
     pub(crate) snapshot: Option<usize>,
-    operations: Arc<[&'static str]>,
+    pub(crate) operations: Arc<[&'static str]>,
 }
 
 /// Fields occupy the first slots. Each output gets a distinct logical version.
