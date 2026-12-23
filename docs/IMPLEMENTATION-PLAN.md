@@ -210,6 +210,12 @@ Compare individual steps with an independent implementation of the same discrete
 
 The small case checks correctness. Use representative chain lengths and observation schedules for V02 and V03. A later stochastic forcing case must satisfy V01 separately.
 
+#### Native reference evidence
+
+The [independent W01 fixture and protocol](https://github.com/dingyisun0101/staged-physics/tree/25126527e75ef0359e4750668ddaefe09910f75c/verification/w01) use classical RK4 with a fixed step of 1/64, binary64 arithmetic and a fixed energy reduction tree. The [native measurement record](https://github.com/dingyisun0101/staged-physics/blob/25126527e75ef0359e4750668ddaefe09910f75c/docs/verification/w01-native.json) covers one CPU thread, four CPU workers and an RTX 4090. All three ran the same initial data and returned an energy observation to the host every 64 steps.
+
+For the first staged comparison, reproduce the inputs, arithmetic order, observed outputs and resource grants in that protocol. Verify the three-mass limit and complete reference outputs before timing. Rerun native candidates alongside the staged code under a predeclared paired sampling plan. The archived native timings establish historical baselines only. Staged overhead, mixed execution and automatic placement under a combined grant remain unqualified.
+
 ## Validation before expansion
 
 ### G01 · Qualify both CPU and GPU before adding operations
