@@ -76,6 +76,12 @@ impl CheckpointSchema {
 }
 
 impl<'a> MigrationSchema<'a> {
+    /// Actual device class and provider selected for this preparation.
+    /// Operation owners can check sampler restrictions against this identity.
+    pub fn provider(&self) -> (Device, &'static str) {
+        (self.device, self.schema.plan.provider())
+    }
+
     /// Write a v2 archive with the actual source identity and declared contracts.
     pub fn export(&self, saved: &Checkpoint) -> Result<Vec<u8>> {
         self.schema.encode(saved, self.header.clone())
@@ -99,7 +105,7 @@ impl<'a> MigrationSchema<'a> {
         checks: &[(u64, &[u8])],
     ) -> Result<VerifiedMigration<'a>> {
         validate(source.1)?;
-        if source == (self.device, self.schema.plan.provider()) {
+        if source == self.provider() {
             return Err(Error::CheckpointSchema(
                 "use ordinary import for the same provider",
             ));

@@ -118,7 +118,8 @@ fn reference_runs_are_disposable_and_directional() -> Result<()> {
         let second = source.export(&trial.checkpoint()?)?;
         trial.execute_steps(4)?;
         let last = source.export(&trial.checkpoint()?)?;
-        let provider = (from, a.plan.provider());
+        let provider = source.provider();
+        assert_eq!(provider, (from, a.plan.provider()));
         let checks: [(u64, &[u8]); 2] = [(1, &second), (4, &last)];
         let verified = target.qualify_from(provider, &first, &checks)?;
         let mut production = a.run(91, 3)?;
