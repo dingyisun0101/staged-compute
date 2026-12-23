@@ -210,32 +210,37 @@ impl ExecutionContext {
         } else if let (Some(cost), Some(gpu)) = (self.gpu, candidate) {
             let [cpu_ps, gpu_ps] = cost.costs(gpu.len)?;
             data.projection = Some([cpu_ps, gpu_ps]);
-            let bytes = data
-                .bytes
-                .checked_add(gpu.bytes)
-                .ok_or(Error::SizeOverflow)?;
-            if let Some(limit) = self.limit
-                && bytes > limit
-            {
+            // Inputs and retained snapshots are common. Each provider pays
+            // only for its own workspaces, before comparing preferences and costs.
+            let gpu_bytes = data.bytes.checked_add(gpu.bytes);
+            let host_bytes = data.bytes.checked_add(data.private_bytes);
+            let fits = |bytes: Option<usize>| {
+                bytes.is_some_and(|n| self.limit.is_none_or(|limit| n <= limit))
+            };
+            if !fits(gpu_bytes) {
                 if required.is_some() {
                     return Err(Error::MemoryLimit {
-                        required: bytes,
-                        limit,
+                        required: gpu_bytes.ok_or(Error::SizeOverflow)?,
+                        limit: self.limit.ok_or(Error::SizeOverflow)?,
                     });
                 }
                 reason = Reason::MemoryLimit;
-            } else if required
-                .or(preferred)
-                .map_or(gpu_ps < cpu_ps, |(_, d)| d == Gpu)
+            } else if !fits(host_bytes)
+                || required
+                    .or(preferred)
+                    .map_or(gpu_ps < cpu_ps, |(_, d)| d == Gpu)
             {
+                if !fits(host_bytes) {
+                    reason = Reason::MemoryLimit;
+                }
                 match (gpu.prepare)() {
                     Ok(factory) => {
                         data.factory = Some(factory);
                         data.provider = Some(gpu.name);
-                        data.bytes = bytes;
+                        data.bytes = gpu_bytes.ok_or(Error::SizeOverflow)?;
                         chosen = Gpu;
                     }
-                    Err(e) if required.is_some() => return Err(e),
+                    Err(e) if required.is_some() || !fits(host_bytes) => return Err(e),
                     Err(_) => reason = Reason::PreparationFailed,
                 }
             } else if let Some((s, _)) = preferred {
@@ -244,7 +249,7 @@ impl ExecutionContext {
         } else if let Some((scope, Gpu)) = required {
             return Err(Error::DeviceUnavailable { scope, device: Gpu });
         }
-        if chosen == Gpu {
+        if chosen == Gpu && (required.is_some() || reason != Reason::MemoryLimit) {
             reason = if let Some((s, _)) = required {
                 Reason::RequiredBy(s)
             } else {

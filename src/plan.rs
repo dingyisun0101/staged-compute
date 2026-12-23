@@ -87,14 +87,7 @@ impl Program {
             );
         }
         data.lower(&self.groups)?;
-        if let Some(limit) = context.limit
-            && data.bytes > limit
-        {
-            return Err(Error::MemoryLimit {
-                required: data.bytes,
-                limit,
-            });
-        }
+        data.assign_workspaces()?;
         // The current resident ABI covers exactly one pair and its own reductions.
         // Multiple host instructions remain fully general.
         let candidate = match self.groups.as_slice() {
@@ -126,9 +119,20 @@ impl Program {
                 )?;
             }
         }
-        #[cfg(feature = "parallel")]
         if data.factory.is_none() {
-            data.pool = context.pool.clone();
+            data.account(data.private_bytes)?;
+            if let Some(limit) = context.limit
+                && data.bytes > limit
+            {
+                return Err(Error::MemoryLimit {
+                    required: data.bytes,
+                    limit,
+                });
+            }
+            #[cfg(feature = "parallel")]
+            {
+                data.pool = context.pool.clone();
+            }
         }
         Ok(Plan {
             inner: Arc::new(data),
@@ -145,6 +149,8 @@ pub struct Instruction {
     pub(crate) batch: u8,
     operations: Arc<[&'static str]>,
     pub(crate) first_output: usize,
+    /// Prefix of the plan's buffer moves completed on entering this instruction.
+    pub(crate) moves_end: usize,
     pub(crate) invoke: Arc<Kernel>,
 }
 
@@ -189,7 +195,7 @@ pub(crate) struct Retained {
     operations: Arc<[&'static str]>,
 }
 
-/// Fields occupy the first slots. Each output gets a distinct private version.
+/// Fields occupy the first slots. Each output gets a distinct logical version.
 /// Publication swaps the final versions into the first slots only after checked completion.
 #[derive(Default)]
 pub(crate) struct Prepared {
@@ -201,6 +207,10 @@ pub(crate) struct Prepared {
     pub(crate) initializers: Vec<(Id, Arc<crate::observe::Initializer>)>,
     pub(crate) fallbacks: Vec<Fallback>,
     pub(crate) bytes: usize,
+    /// Host workspace requirement, excluding resident provider storage.
+    pub(crate) private_bytes: usize,
+    /// Ordered transfers of expired private buffers into later logical slots.
+    pub(crate) moves: Vec<(usize, usize)>,
     pub(crate) factory: Option<Arc<crate::provider::Factory>>,
     pub(crate) provider: Option<&'static str>,
     pub(crate) projection: Option<[u128; 2]>,
@@ -230,6 +240,56 @@ impl Prepared {
             .collect()
     }
 
+    /// Compute live intervals only after all aliases and logical versions are resolved.
+    /// Every dispatch can read its inputs until it returns. Final outputs stay live
+    /// through publication, and original fields stay untouched for rollback.
+    fn assign_workspaces(&mut self) -> Result<()> {
+        let base = self.fields.len();
+        let count = self
+            .instructions
+            .last()
+            .map_or(0, |op| op.outputs().end - base);
+        let mut last = vec![0; count];
+        let mut owners = Vec::with_capacity(count);
+        for (i, op) in self.instructions.iter().enumerate() {
+            owners.extend_from_slice(op.targets());
+            for &slot in op.reads() {
+                if slot >= base {
+                    last[slot - base] = i;
+                }
+            }
+        }
+        for &(_, slot) in &self.publications {
+            last[slot - base] = self.instructions.len();
+        }
+        let mut release = vec![Vec::new(); self.instructions.len()];
+        for (offset, at) in last.into_iter().enumerate() {
+            if let Some(expired) = release.get_mut(at) {
+                expired.push(offset + base);
+            }
+        }
+        let mut free = HashMap::<_, Vec<usize>>::new();
+        for (op, expired) in self.instructions.iter_mut().zip(release) {
+            for (slot, &target) in op.outputs().zip(op.targets()) {
+                let desc = &self.fields[target];
+                if let Some(old) = free.get_mut(&desc.layout()).and_then(Vec::pop) {
+                    self.moves.push((old, slot));
+                } else {
+                    self.private_bytes = self
+                        .private_bytes
+                        .checked_add(desc.bytes)
+                        .ok_or(Error::SizeOverflow)?;
+                }
+            }
+            op.moves_end = self.moves.len();
+            for slot in expired {
+                let layout = self.fields[owners[slot - base]].layout();
+                free.entry(layout).or_default().push(slot);
+            }
+        }
+        Ok(())
+    }
+
     /// Ordered writes become visible immediately in the private version table.
     /// Simultaneous writes become visible together at the end of the group.
     fn lower(&mut self, groups: &[Transition]) -> Result<()> {
@@ -245,15 +305,13 @@ impl Prepared {
                     .map(|d| current[self.slots[&d.id]])
                     .collect();
                 let targets = self.resolve_reads(&op.inputs[..op.outputs])?;
-                for target in &op.inputs[..op.outputs] {
-                    self.account(target.bytes)?;
-                }
                 let instruction = Instruction {
                     device: Device::Cpu,
                     name: op.name,
                     reads,
                     targets,
                     first_output: next,
+                    moves_end: 0,
                     batch: op.batch,
                     operations: op.operations.clone(),
                     invoke: op.invoke.clone(),
@@ -347,7 +405,13 @@ impl Plan {
     pub fn fallbacks(&self) -> &[Fallback] {
         &self.inner.fallbacks
     }
-    /// Logical numerical storage per run, including all private outputs.
+    /// Private version slots sharing storage, in execution order. Each pair
+    /// identifies the prior last owner and its next use. Resident pairs manage
+    /// their own workspaces and have no host moves.
+    pub fn workspace_reuse(&self) -> &[(usize, usize)] {
+        &self.inner.moves
+    }
+    /// Managed numerical storage per run, charging reused allocations once.
     pub fn storage_bytes(&self) -> usize {
         self.inner.bytes
     }

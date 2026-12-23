@@ -27,10 +27,13 @@ impl Plan {
     pub fn instantiate<'a>(&self, inputs: impl Into<Bindings<'a>>) -> Result<Run> {
         let p = &self.inner;
         let mut inputs = inputs.into();
-        let slots = p
-            .instructions
-            .last()
-            .map_or(p.fields.len(), |op| op.outputs().end);
+        let slots = if p.factory.is_some() {
+            p.fields.len()
+        } else {
+            p.instructions
+                .last()
+                .map_or(p.fields.len(), |op| op.outputs().end)
+        };
         let mut buffers = Vec::with_capacity(slots);
         for (slot, desc) in p.fields.iter().enumerate() {
             let data = match &mut inputs {
@@ -41,9 +44,13 @@ impl Plan {
             };
             buffers.push(data.ok_or(Error::MissingBinding { slot })?);
         }
-        for op in &p.instructions {
-            for &target in op.targets() {
-                buffers.push(p.fields[target].workspace()?);
+        if p.factory.is_none() {
+            let mut moves = p.moves.iter().peekable();
+            for op in &p.instructions {
+                for &target in op.targets() {
+                    let reused = moves.next_if(|&&(_, slot)| slot == buffers.len()).is_some();
+                    buffers.push(p.fields[target].workspace(reused)?);
+                }
             }
         }
         let resident = p
@@ -123,7 +130,12 @@ impl Run {
             };
             'next: while *completed < end {
                 let steps = u8::try_from((end - *completed).min(u64::from(batch))).unwrap();
+                let mut moved = 0;
                 for op in &p.instructions {
+                    for &(old, new) in &p.moves[moved..op.moves_end] {
+                        buffers.swap(old, new);
+                    }
+                    moved = op.moves_end;
                     let (inputs, outputs) = buffers.split_at_mut(op.first_output);
                     if let Err(cause) = (op.invoke)(
                         inputs,
@@ -132,6 +144,11 @@ impl Run {
                         parallel,
                         steps,
                     ) {
+                        // Return only storage moved before this failure. Numerical
+                        // contents of the private workspace are no longer needed.
+                        for &(old, new) in p.moves[..moved].iter().rev() {
+                            buffers.swap(old, new);
+                        }
                         // Inputs have not been published. Retry a pure total-write block
                         // as single steps to report the exact first failure boundary.
                         if steps > 1 {
@@ -147,6 +164,11 @@ impl Run {
                 }
                 for &(field, version) in &p.publications {
                     buffers.swap(field, version);
+                }
+                // After publication the old field allocations can serve as
+                // scratch again. Restore the prepared layout for the next step.
+                for &(old, new) in p.moves.iter().rev() {
+                    buffers.swap(old, new);
                 }
                 *completed += u64::from(steps);
             }

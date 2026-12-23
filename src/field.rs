@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 use std::{
     alloc::Layout,
-    any::Any,
+    any::{Any, TypeId},
     collections::HashMap,
     hash::{Hash, Hasher},
     marker::PhantomData,
@@ -61,13 +61,20 @@ pub(crate) struct Descriptor {
     pub(crate) id: Id,
     shape: Box<[usize]>,
     len: usize,
+    element: TypeId,
     pub(crate) bytes: usize,
     allocate: fn(usize) -> Result<Buffer>,
 }
 
 impl Descriptor {
-    pub(crate) fn workspace(&self) -> Result<Buffer> {
-        (self.allocate)(self.len)
+    /// Only flat buffers with exactly the same Rust element type and count can share storage.
+    pub(super) fn layout(&self) -> (TypeId, usize) {
+        (self.element, self.len)
+    }
+
+    /// Reused slots start empty. Their storage arrives after the previous last read.
+    pub(crate) fn workspace(&self, reused: bool) -> Result<Buffer> {
+        (self.allocate)(if reused { 0 } else { self.len })
     }
 }
 
@@ -99,6 +106,7 @@ impl<T: Element> Field<T> {
             id: Id::new(),
             shape,
             len,
+            element: TypeId::of::<T>(),
             bytes,
             allocate: |len| {
                 let mut data = Vec::new();

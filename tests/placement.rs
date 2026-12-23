@@ -49,6 +49,21 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
     let context = ExecutionContext::declare().grant_gpu(cost);
     let plan = program.prepare(&context)?;
     assert_eq!(plan.provider(), "mock");
+    // The resident kernel never needs the two private host outputs.
+    assert_eq!(plan.storage_bytes(), 84);
+    let tight = context
+        .clone()
+        .memory_limit(84)
+        .select_device(Required(Gpu));
+    assert_eq!(program.prepare(&tight)?.provider(), "mock");
+    let limited = context
+        .clone()
+        .memory_limit(83)
+        .select_device(Preferred(Gpu));
+    let fallback = program.prepare(&limited)?;
+    assert_eq!(fallback.storage_bytes(), 36);
+    assert_eq!(fallback.fallbacks()[0].reason, Reason::MemoryLimit);
+
     assert_eq!(plan.projected_costs(), Some([2000, 200]));
     assert_eq!(
         program

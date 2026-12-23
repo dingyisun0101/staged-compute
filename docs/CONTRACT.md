@@ -37,7 +37,11 @@ An operation owner can register a GPU factory through `with_device_pair`. A resi
 
 Missing inputs fail with the affected plan slot. Every run owns its mutable state. Plans share immutable instructions and can be used concurrently. The consumer controls concurrency between runs.
 
-`ExecutionContext::memory_limit` bounds the logical bytes of field contents, one private buffer per output, all provider-declared device storage and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes worker stacks and call-local scratch, allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
+`ExecutionContext::memory_limit` bounds the logical bytes of field contents, private buffers that must coexist on the selected execution path, all provider-declared device storage and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes worker stacks and call-local scratch, allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
+
+The planner computes the last reader of each private version after resolving ordered and simultaneous dependencies. It reuses a flat allocation only for the same Rust element type and count, starting with the instruction after that last reader. Published state and pending final outputs remain protected. Inspect the ordered pairs of old and new logical slots with `plan.workspace_reuse()`. Only ownership of an allocation moves. Neither its contents nor its earlier mathematical identity become an implicit argument. A failed host step restores the workspace arrangement before it returns.
+
+A resident pair pays for host bindings, retained snapshots and its declared device buffers. The host executor's private outputs are excluded on that path. Each candidate must fit independently. The [lifetime checks](../tests/lifetimes.rs) exercise delayed reads and rollback. The [placement checks](../tests/placement.rs) cover admission and fallback at the exact memory limit.
 
 ## Execute, observe and restore
 
