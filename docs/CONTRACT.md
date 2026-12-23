@@ -1,5 +1,8 @@
 # staged-compute contract
 
+For the planned refactor, see the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md).
+This page describes the current compute contract.
+
 This engineering component supplies reusable computation descriptions, typed
 inputs, one-time binding, independent initialized instances, checked execution
 and explicit observation. It introduces no physical model. Numerical fixture

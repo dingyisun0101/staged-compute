@@ -1,14 +1,16 @@
 # Staged suite architecture
 
-**Refactor specification** · Framework decisions F01–F12
+**Refactor specification** · Framework decisions F01–F12 · Technical decisions T01–T10
 
 The staged suite lets scientists declare data, transformations, constraints and observations. The framework uses those declarations to prepare a reusable execution plan. The plan must preserve scientific meaning and achieve performance comparable to an optimized native implementation on **each representative workload under sustained load**.
 
 This specification describes the target architecture. Each check is an acceptance criterion for future work. The [current compute contract](CONTRACT.md) describes the existing implementation.
 
+[Ownership](#scope-and-ownership) · [Framework](#framework-decisions) · [Technical design](#technical-decisions) · [Performance](#performance-acceptance) · [Open details](#details-for-library-design)
+
 ## Scope and ownership
 
-The central problem is that a convenient way to express a scientific model can hide how much work its execution requires. A reusable plan should expose dependencies, data lifetimes and opportunities for reuse across library boundaries. The library that owns a scientific rule decides which transformations preserve it. The planner chooses among the permitted implementations.
+Scientific notation can hide the cost of intermediate values, memory traffic and synchronization. A reusable plan should expose dependencies, data lifetimes and opportunities for reuse across library boundaries. The library that owns a scientific rule defines which transformations preserve it. The planner chooses among the permitted implementations.
 
 | Owner | Responsibility |
 | --- | --- |
@@ -38,7 +40,7 @@ A program specifies the data, the transformations relating it, mandatory constra
 
 ### F02 · Separate identity, value and storage
 
-A mathematical identity persists across updates. A logical version denotes the value read at a particular point. Physical storage may change or be reused while the identity persists. Versions alone create no entitlement to observe historical values.
+A mathematical identity persists across updates. A logical version identifies which value a consumer reads. Physical storage may change or be reused while the identity persists. Retaining a historical value for later observation requires a separate storage decision.
 
 `NewObject` creates an independent result identity. `ThisObject` advances the receiver's existing identity. These are the two destination modes. A chain has one destination policy and one composite result, which may contain several quantities. The interface excludes arbitrary writes into an unrelated third object.
 
@@ -131,9 +133,105 @@ The first chain describes an independent result. The second declares an update o
 
 ### F12 · Require native-comparable performance under load
 
-Assess every representative workload separately against an optimized implementation specialized for the same task. Match the scientific semantics, precision, stochastic requirements, inputs, work performed, observation cadence and resource limits. A speedup on one workload cannot compensate for a shortfall on another.
+Assess every representative workload separately against an optimized native implementation specialized for the same task. Match the scientific semantics, precision, stochastic requirements, inputs, work performed, observation cadence and resource limits. A speedup on one workload cannot compensate for a shortfall on another.
 
 **Check** · Report startup, recurring cost and full workload cost separately. Apply the sustained performance criterion described below. Leave unmeasured cases explicitly unqualified.
+
+## Technical decisions
+
+### T01 · Describe structure independently of scientific meaning
+
+Compute uses shared descriptors for extents, element size and alignment, storage structure, access relationships and constraints. Math supplies those facts and owns their mathematical interpretation. Physical units, index labels, equations and domain admissibility stay with their scientific owners. An opaque format can participate with fewer structural guarantees and correspondingly conservative planning.
+
+| Concept | Question answered |
+| --- | --- |
+| Identity | Which logical object does the program name? |
+| Version | Which value of that object does a consumer read? |
+| Structure | How are the constituent elements organized and related? |
+| Representation | Which encodings and layouts can carry this value? |
+| Allocation | Which storage holds a given representation during its lifetime? |
+
+**Check** · Compile structural dependencies for an unfamiliar physical quantity without teaching compute the physical law or its units.
+
+### T02 · Store operations in flat, indexed tables
+
+Store values, operations, operand references, transformation membership and publication records in shared tables. Preserve the boundary of each composite transformation, including which completed results advance which identities. Logical operations describe meaning before a kernel is selected.
+
+A chain that declares x ← √((x + a) × b) reads the current versions of x, a and b. The following is a logical trace. The names are local to this illustration.
+
+| Operation | Reads | Produces | Publishes |
+| --- | --- | --- | --- |
+| Add | x₀, a₀ | t₁ | — |
+| Multiply | t₁, b₀ | t₂ | — |
+| Square root | t₂ | t₃ | The chain binds t₃ to x₁ after validation. |
+
+The planner may fuse these operations or split them into kernels. It can also fuse across compatible chains when dependencies, failure behavior and publication rules are preserved. Temporary values need no user-visible identity or dedicated allocation.
+
+**Check** · Inspect the three logical operations and one publication in the trace. Compare results and errors for separate and fused execution wherever both are eligible.
+
+### T03 · Construct the graph during preparation
+
+Declaration produces independently composable, immutable descriptions. During preparation, traverse the required results, explicit effects and retained state. Resolve shared identities once, establish the versions each consumer sees and assign compact indices. An unobserved update remains a required effect. Distinct declarations need evidence of safe equivalence before any sharing beyond identity.
+
+One immutable plan can instantiate independent runs. A further transition reads the current run's value versions through the same prepared dependencies. The executor need not accumulate a history of graph nodes for earlier steps.
+
+**Check** · Compose two independent branches with a shared input and an unobserved state update. Verify one binding for the shared identity, survival of the update and independent results across runs.
+
+### T04 · Resolve constraints before comparing costs
+
+First test mandatory requirements jointly. Reject contradictions with diagnostics identifying their sources. Honor jointly feasible preferences before minimizing cost. Report which preferences could not be met and why. Project connected workload cost, including reuse, memory pressure, transfers and synchronization. Report both planned alternatives and actual dispatch so that eligibility can be distinguished from execution.
+
+The policy names are fixed under F07. The precise Rust spelling for `select_*` remains open, including how to express explicit `Automatic` without requiring a concrete choice.
+
+**Check** · Exercise required, preferred, omitted and explicit automatic selection on the same input. The last two admit the same choices. A faster incompatible provider must never win.
+
+### T05 · Plan lifetimes, storage and recomputation
+
+For each required value, track its producer, consumers, aliases, last required read and any explicit retention. Select materialization, fusion or safe recomputation. Compare the full cost, including the lifetime of inputs needed to reconstruct a result. Release or reuse storage only when pending consumers and aliases permit it.
+
+Recomputation requires the same source versions and the same result under the numerical contract. It cannot replace authoritative state or explicit retention. Replaying a stochastic expression requires proof of the same realization without advancing stochastic state. State changes, unrepeatable external reads and kernels with unknown replay behavior are ineligible.
+
+**Check** · Under a tighter memory budget, verify that changing the strategy preserves values, ordering, stochastic coordinates and required observations. Reject a plan that would need to recreate an unavailable old input.
+
+### T06 · Separate legality from cost
+
+First simplify deterministically where semantics allow. Preserve required effects, errors, numerical ordering and independently observable identities. Then search a bounded set of alternatives for the decisions that interact, including layout, fusion, recomputation, algorithms, placement and scheduling. Evaluate the connected plan because locally cheap choices can introduce expensive crossings or excessive live storage.
+
+Keep the best admissible plan found and the reasons for its choices. A bounded search does not establish global optimality. A search limit alone cannot prove the constraints inconsistent.
+
+**Check** · Include a case where the fastest isolated kernel would make the complete plan slower through transfers. Inspect the selected plan and the costs included in the decision.
+
+### T07 · Maintain coherent representations of a version
+
+One logical value may have several physical encodings, layouts or device copies. Retain a copy only when the expected benefit justifies its storage within the resource grant. Every physical allocation participates in accounting. Derived copies carry no independent authority to mutate the value. A layout change cannot authorize a precision change.
+
+After a write, a copy of the older version may still serve a pending old read. It cannot supply the new version. Refresh, replace or discard stale copies according to the lifetime plan.
+
+**Check** · Read through different representations on either side of an update. Verify correct versions, preservation of bound precision and accounting for all concurrent allocations.
+
+### T08 · Schedule within a unified resource grant
+
+The planner may parallelize across independent operations and within one operation. It considers dependencies, aliasing, resource contention, workspace, bandwidth and transfer costs. Independence permits overlap. The projected benefit determines whether to use it.
+
+Compute coordinates the granted CPU capacity, devices and memory. Higher layers reuse that authority. Concurrent work must respect the total grant, including nested numerical work. Storage reuse must account for actual completion of asynchronous readers.
+
+**Check** · Verify that independent operations can run serially or concurrently as planned, coupled writes remain ordered as required and execution never oversubscribes the grant.
+
+### T09 · Admit explicitly enabled providers
+
+The operation owner defines its meaning, decides whether external implementations are permitted and specifies compatibility requirements. A provider describes eligible inputs, outputs, access regions, effects, representations, hardware, workspace, numerical guarantees, ordering, replay properties and cost evidence. Unknown facts restrict the optimizations that can rely on them.
+
+Use ordinary Rust dependencies and explicit registration for the initial design. The planner admits compatible providers and records which one executes. Enablement establishes availability. Numerical qualification requires separate evidence against the operation contract. Operations may remain closed to external implementations.
+
+**Check** · A disabled or incompatible provider cannot be selected. For an enabled provider, record its identity and compare its results and failure behavior with the operation's independent reference.
+
+### T10 · Implement afresh and reuse optimized code selectively
+
+Design the new interfaces, abstractions and computational foundations from first principles. Use the previous codebase as a library of optimized routines and scientific references. For each reuse candidate, establish the new contract first, extract the smallest coherent implementation, preserve applicable attribution, adapt it and verify it independently. Avoid carrying the legacy runtime into the new dependency graph.
+
+Preserve the approved models, historical source revisions, fixtures and qualification evidence. Prior results apply to their recorded implementations. The new suite must earn its own correctness and performance evidence.
+
+**Check** · Reproduce the source and rationale for each reused component. Verify that the new build can run independently of the old implementation.
 
 ## Performance acceptance
 
@@ -150,3 +248,14 @@ For a run of N steps, report total time as setup plus recurring work across N st
 A short, isolated job dominated by startup is diagnostic. A production workload that repeatedly creates short-lived instances must include those launches in its throughput measurement. A small numerical operation repeated in a hot loop likewise counts in full. The distinction follows the workload's repetition pattern.
 
 Define representative workloads, comparison tolerances, a timing protocol and the quantitative parity threshold before qualification. Record inputs, versions, compiler settings, hardware, resource limits, actual providers, transfers and numerical checks. Historical timings help diagnose regressions. Qualification requires a matched native comparison for each workload.
+
+## Details for library design
+
+The following details remain open within the agreed architecture.
+
+- **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
+- **Math and physics** · Exact Rust signatures, the selection argument syntax, and how a caller specifies whether a derived definition is evaluated against current state or retained at initialization.
+- **Execution and recovery** · Diagnostics for partial progress in failed multi-step execution, checkpoint compatibility and restoration of run-specific state. Checked completion alone does not promise rollback.
+- **Verification** · Workload sizes, representative repetition counts, native comparators, numerical comparisons, timing uncertainty and the permitted sustained performance gap.
+
+The proposed implementation sequence starts with the compute contracts, then exercises one path through math and physics before expanding coverage. This lets a small cross-library example test the interface boundaries while they are inexpensive to revise.
