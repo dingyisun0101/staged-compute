@@ -145,14 +145,14 @@ Across configurations, compare floating-point results against tolerances declare
 
 #### Randomness and replay
 
-Use the [Physics in Parallel reference and comparison cases](verification/pip-replay.md) as the minimum standard. Treat the generator, the mapping from words to samples and the downstream simulation as separate contracts. A change that affects the sequence needs a new mapping version. A request for a historical version must reproduce its contract or fail explicitly.
+Use the indexed cases of the [Physics in Parallel comparison](verification/pip-replay.md) as the minimum replay standard. The refactor supports only indexed simulation randomness. Treat the generator, the mapping from words to samples and the downstream simulation as separate contracts. A change that affects the sequence needs a new mapping version. A request for a historical version must reproduce its contract or fail explicitly.
 
 | Layer | Replay responsibility |
 | --- | --- |
 | Application and Workflow | Supply the seed and method explicitly. Only an explicit entropy request may create a fresh seed. Save the resolved seed, its encoding and the complete run configuration before execution. |
-| Math | Version the generator, coordinate mapping, sampling algorithms and stateful stream layout. Record distribution parameters, bounds and precision. Reject unsupported methods and incompatible versions. |
+| Math | Version the indexed generator, coordinate mapping and sampling algorithms. Record distribution parameters, bounds and precision. Reject unsupported methods and incompatible versions. |
 | Physics | Assign stable purposes and logical event coordinates. Declare counters and other continuation state. Preserve the scientific meaning of each draw across steps and retries. |
-| Compute | Preserve the mapping under scheduling, fusion, storage reuse and recomputation. Publish changes to stochastic state with the associated accepted result. |
+| Compute | Preserve the mapping under scheduling, fusion, storage reuse and recomputation. Publish changes to logical event coordinates and pending noise with the associated accepted result. |
 
 For stochastic parameter sweeps, the application supplies an explicit experiment seed, method, stable case and replicate identifiers, and the sharing policy for each case. [Math derives the resolved stream seeds](MATH-DESIGN.md#experiment-randomness) using a versioned mapping. Independent cases use their case labels. Paired cases use the same comparison group and replicate to share bitwise-identical final samples at corresponding logical events. Save the complete stream assignment, purposes and versioned sampler declarations before running. Retain direct resolved seeds for exact historical replay of a supported method. No part of stream assignment depends on precision selection, sweep list position or worker assignment.
 
@@ -162,11 +162,11 @@ The same versioned indexed mapping must yield identical raw words and exact disc
 
 For paired samples, check each purpose's method, width, draw index or bound and any required transform before comparing eligible plans. A provider that can reproduce only the underlying words is ineligible for a shared normal sample. Fix a compatible implementation and numerical environment for each paired normal. A subsequent simulation can consume the resulting bits on a different device. Check the input samples separately from the trajectories. Different model parameters can produce different trajectories with identical noise.
 
-For stateful streams, preserve logical lane assignment, call order, call shapes and continuation state. A resumable stream must restore all state needed for the next draw, including pending samples. Reject an incompatible or unsupported restore. Never restart a continued stream from its original seed.
+Reject requests for stateful generators during setup, including during record restoration. Reproduce historical stateful runs with the original implementation, pinned dependencies, lane assignment and call sequence. Reusing a stateful seed in an indexed method starts a different experiment.
 
 Observation, plan inspection and rejected integration trials leave committed stochastic progression unchanged. A retry follows the integrator's declared rule for reusing or subdividing noise. A checkpoint must preserve any pending noise needed to resume that rule. A failed execution follows [C08](COMPUTE-DESIGN.md) when state integrity is uncertain.
 
-**Check** · Compare raw words with an independent reference, then compare distributions, event choices and complete trajectories separately. Vary worker counts, chunking and evaluation order for indexed draws. Compare uninterrupted execution with repeated calls, extra observations, rejected trials and checkpoint continuation. Test incompatible mappings, domain collisions and exhausted counters. Require distinct evidence for statistical quality and for exact replay.
+**Check** · Compare raw words with an independent reference, then compare distributions, event choices and complete trajectories separately. Vary worker counts, chunking and evaluation order. Start at a distant event, skip intervening coordinates and repeat reads. Reject stateful method identifiers in each supported record format. Compare uninterrupted execution with repeated calls, extra observations, rejected trials and checkpoint continuation. Test incompatible mappings, domain collisions and exhausted counters. Require distinct evidence for statistical quality and for exact replay.
 
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 

@@ -247,6 +247,8 @@ Preserve the approved models, historical source revisions, fixtures and qualific
 
 Require bitwise replay within a fixed configuration. For stochastic work, the seed, method, mapping versions and logical draw coordinates are part of the scientific input. Changing worker scheduling must preserve indexed random words. Across configurations, use the [replay rules](IMPLEMENTATION-PLAN.md#verification-and-performance-baselines) to distinguish exact results from floating-point comparisons with predeclared tolerances. Verify correctness before qualifying performance.
 
+Use indexed randomness exclusively. The resolved seed and logical event address each draw directly. Reading a draw never consumes or advances a stream. The scheduler may revisit a sample when its inputs and numerical contract are preserved. The model owns the accepted step, event identifiers and any data required by its retry rule. Stateful generator replay stays in the historical library.
+
 Declare the [random stream relationships](MATH-DESIGN.md#experiment-randomness) independently of resource selection. Derive streams once from the experiment seed and stable case and replicate identities. An explicit comparison group pairs the final samples bit for bit at matching replicates and logical events. Constrain the generating operation to compatible implementations before placement. Preserve the resolved seeds, purposes, sampler parameters, mapping and algorithm versions and the numerical environment alongside the experiment. A shared precision or schedule creates no pairing.
 
 ## Performance acceptance
