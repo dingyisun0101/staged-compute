@@ -23,6 +23,23 @@ pub enum Selection {
     Required(Device),
 }
 
+/// Keep every distinct request until all three scopes can be checked jointly.
+/// Only declaration and preparation use this list.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Policies(Vec<Selection>);
+
+impl Policies {
+    pub(crate) fn add(&mut self, choice: Selection) {
+        if choice != Automatic && !self.0.contains(&choice) {
+            self.0.push(choice);
+        }
+    }
+
+    fn scoped(&self, scope: Scope) -> impl Iterator<Item = (Scope, Selection)> + Clone {
+        self.0.iter().copied().map(move |request| (scope, request))
+    }
+}
+
 /// Origin of a device request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -59,7 +76,7 @@ pub struct Fallback {
 /// Grants one synchronous CPU executor and an optional limit on per-run numerical storage.
 #[derive(Clone, Debug, Default)]
 pub struct ExecutionContext {
-    selection: Selection,
+    policies: Policies,
     pub(crate) limit: Option<usize>,
 }
 
@@ -69,35 +86,35 @@ impl ExecutionContext {
         Self::default()
     }
 
-    /// Set the context policy without changing which devices are available.
+    /// Add a context policy without changing which devices are available.
     #[must_use]
     pub fn select_device(mut self, selection: Selection) -> Self {
-        self.selection = selection;
+        self.policies.add(selection);
         self
     }
 
-    /// Limit the logical bytes of managed numerical storage per run.
+    /// Limit managed numerical bytes per run. Repeated limits keep the tightest bound.
     #[must_use]
     pub fn memory_limit(mut self, bytes: usize) -> Self {
-        self.limit = Some(bytes);
+        self.limit = Some(self.limit.map_or(bytes, |limit| limit.min(bytes)));
         self
     }
 
     /// Resolve all requirements before evaluating preferences, independent of request order.
     pub(crate) fn resolve(
         &self,
-        program: Selection,
+        program: &Policies,
         operation: &'static str,
-        local: Selection,
+        local: &Policies,
         fallbacks: &mut Vec<Fallback>,
     ) -> Result<()> {
-        let policies = [
-            (Scope::Context, self.selection),
-            (Scope::Program, program),
-            (Scope::Operation(operation), local),
-        ];
+        let policies = self
+            .policies
+            .scoped(Scope::Context)
+            .chain(program.scoped(Scope::Program))
+            .chain(local.scoped(Scope::Operation(operation)));
         let mut required = None;
-        for (scope, selection) in policies {
+        for (scope, selection) in policies.clone() {
             if let Required(device) = selection {
                 if let Some((first, previous)) = required {
                     if previous != device {

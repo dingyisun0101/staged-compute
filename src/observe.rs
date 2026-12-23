@@ -27,6 +27,7 @@ pub struct Measurement<R: Copy + Send + Sync + 'static> {
     name: &'static str,
     inputs: Arc<[Arc<Descriptor>]>,
     evaluate: Arc<Evaluate<R>>,
+    invariant: std::marker::PhantomData<fn(R) -> R>,
     initial: bool,
 }
 
@@ -42,6 +43,7 @@ impl<R: Copy + Send + Sync + 'static> Measurement<R> {
             name,
             inputs: reads.dependencies().0.into(),
             evaluate: Arc::new(move |frame| measure(S::decode(frame))),
+            invariant: std::marker::PhantomData,
             initial: false,
         }
     }

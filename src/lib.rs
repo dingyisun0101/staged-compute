@@ -22,7 +22,7 @@ pub use device::{
     Selection::{Automatic, Preferred, Required},
 };
 pub use error::{Error, Result};
-pub use field::{Element, Field, Inputs};
+pub use field::{Element, Field, Inputs, Source};
 pub use observe::{Measurement, Observable};
 pub use plan::{Instruction, Plan, Program};
 pub use read::ReadSet;

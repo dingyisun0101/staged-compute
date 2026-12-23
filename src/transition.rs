@@ -1,5 +1,6 @@
 use crate::{
     Element, Error, Field, ReadSet, Result, Selection,
+    device::Policies,
     field::{Buffer, Descriptor},
     read::{Frame, slice},
 };
@@ -13,7 +14,7 @@ pub(crate) struct Update {
     pub(crate) name: &'static str,
     pub(crate) target: Arc<Descriptor>,
     pub(crate) inputs: Vec<Arc<Descriptor>>,
-    pub(crate) selection: Selection,
+    pub(crate) policies: Policies,
     pub(crate) invoke: Arc<Kernel>,
 }
 
@@ -24,7 +25,7 @@ pub struct Draft(RefCell<Vec<Update>>);
 pub struct State<'a, T: Element> {
     field: Field<T>,
     draft: &'a Draft,
-    selection: Selection,
+    policies: Policies,
 }
 
 impl<T: Element> State<'_, T> {
@@ -33,9 +34,9 @@ impl<T: Element> State<'_, T> {
         &self.field
     }
 
-    /// Set placement for subsequent operations on this scoped target.
+    /// Add a placement request for subsequent operations on this scoped target.
     pub fn select_device(&mut self, selection: Selection) -> &mut Self {
-        self.selection = selection;
+        self.policies.add(selection);
         self
     }
 
@@ -80,7 +81,7 @@ impl<T: Element> State<'_, T> {
             name,
             target: self.field.desc.clone(),
             inputs,
-            selection: self.selection,
+            policies: self.policies.clone(),
             invoke: Arc::new(invoke),
         });
         Ok(())
@@ -107,7 +108,7 @@ impl<T: Element> Targets for &mut Field<T> {
         State {
             field: self.read_handle(),
             draft,
-            selection: Selection::Automatic,
+            policies: Policies::default(),
         }
     }
 }

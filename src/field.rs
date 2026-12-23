@@ -110,6 +110,45 @@ impl<T: Element> Field<T> {
     }
 }
 
+mod private {
+    pub trait Sealed {}
+    impl<T> Sealed for Vec<T> {}
+    impl<T, const N: usize> Sealed for [T; N] {}
+    impl<T> Sealed for &[T] {}
+    impl<T, const N: usize> Sealed for &[T; N] {}
+}
+
+/// Host storage with an exact element type. A generic conversion into a vector would
+/// also admit unrelated representations such as text for a byte field.
+pub trait Source<T: Element>: private::Sealed {
+    /// Transfer owned storage or copy elements from borrowed storage.
+    fn into_values(self) -> Vec<T>;
+}
+
+impl<T: Element> Source<T> for Vec<T> {
+    fn into_values(self) -> Vec<T> {
+        self
+    }
+}
+
+impl<T: Element, const N: usize> Source<T> for [T; N] {
+    fn into_values(self) -> Vec<T> {
+        Vec::from(self)
+    }
+}
+
+impl<T: Element> Source<T> for &[T] {
+    fn into_values(self) -> Vec<T> {
+        self.to_vec()
+    }
+}
+
+impl<T: Element, const N: usize> Source<T> for &[T; N] {
+    fn into_values(self) -> Vec<T> {
+        self.to_vec()
+    }
+}
+
 /// Data keyed by original declaration, independent of any plan's slot order.
 #[derive(Default)]
 pub struct Inputs {
@@ -122,15 +161,21 @@ impl Inputs {
         Self::default()
     }
 
-    /// Bind a vector or array to a rank-one field of exactly the same element type.
+    /// Bind a vector, array or slice to a rank-one field of exactly the same element type.
     ///
     /// ```compile_fail
     /// use staged_compute::{Field, Inputs};
     /// let x = Field::<f64>::new([2]).unwrap();
     /// Inputs::new().bind(&x, [1_f32, 2_f32]).unwrap();
     /// ```
-    pub fn bind<T: Element>(&mut self, field: &Field<T>, source: impl Into<Vec<T>>) -> Result<()> {
-        let data = source.into();
+    ///
+    /// ```compile_fail
+    /// use staged_compute::{Field, Inputs};
+    /// let bytes = Field::<u8>::new([2]).unwrap();
+    /// Inputs::new().bind(&bytes, String::from("hi")).unwrap();
+    /// ```
+    pub fn bind<T: Element>(&mut self, field: &Field<T>, source: impl Source<T>) -> Result<()> {
+        let data = source.into_values();
         self.bind_shaped(field, [data.len()], data)
     }
 
@@ -139,12 +184,12 @@ impl Inputs {
         &mut self,
         field: &Field<T>,
         shape: impl AsRef<[usize]>,
-        source: impl Into<Vec<T>>,
+        source: impl Source<T>,
     ) -> Result<()> {
         if shape.as_ref() != field.shape() {
             return Err(Error::ShapeMismatch);
         }
-        let data = source.into();
+        let data = source.into_values();
         if data.len() != field.desc.len {
             return Err(Error::LengthMismatch);
         }

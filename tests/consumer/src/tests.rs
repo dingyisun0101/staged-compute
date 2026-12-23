@@ -397,3 +397,53 @@ fn safe_independent_runs_share_one_plan_across_threads() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn later_requests_cannot_erase_requirements_or_relax_limits() -> Result<()> {
+    let mut x = Field::<i32>::new([1])?;
+    let step = Transition::ordered(&mut x, |mut a| {
+        a.select_device(Required(Gpu))
+            .select_device(Automatic)
+            .update("gpu", increment)
+    })?;
+    let ctx = ExecutionContext::declare();
+    assert!(matches!(
+        Program::declare().transition(step).prepare(&ctx),
+        Err(Error::DeviceUnavailable {
+            scope: Scope::Operation("gpu"),
+            device: Gpu
+        })
+    ));
+    let step = Transition::ordered(&mut x, |mut a| a.update("add", increment))?;
+    let program = Program::declare().transition(step);
+    let limited = ctx.clone().memory_limit(7).memory_limit(20);
+    assert!(matches!(
+        program.prepare(&limited),
+        Err(Error::MemoryLimit {
+            required: 8,
+            limit: 7
+        })
+    ));
+    let gpu = ctx
+        .clone()
+        .select_device(Required(Gpu))
+        .select_device(Automatic);
+    assert!(matches!(
+        program.prepare(&gpu),
+        Err(Error::DeviceUnavailable {
+            scope: Scope::Context,
+            ..
+        })
+    ));
+    let both = program
+        .select_device(Required(Gpu))
+        .select_device(Required(Cpu));
+    assert!(matches!(
+        both.prepare(&ctx),
+        Err(Error::ConflictingRequirements {
+            first: Scope::Program,
+            second: Scope::Program
+        })
+    ));
+    Ok(())
+}

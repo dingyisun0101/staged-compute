@@ -1,6 +1,7 @@
 use crate::{
     Device, Element, Error, ExecutionContext, Fallback, Field, Measurement, Result, Selection,
     Transition,
+    device::Policies,
     field::{Descriptor, Id},
     observe::Retention,
     transition::Kernel,
@@ -15,7 +16,7 @@ use std::{
 pub struct Program {
     groups: Vec<Transition>,
     retained: Vec<Retention>,
-    selection: Selection,
+    policies: Policies,
 }
 
 impl Program {
@@ -43,7 +44,7 @@ impl Program {
     /// Add a placement policy for all operations in this program.
     #[must_use]
     pub fn select_device(mut self, selection: Selection) -> Self {
-        self.selection = selection;
+        self.policies.add(selection);
         self
     }
 
@@ -56,9 +57,9 @@ impl Program {
         for group in &self.groups {
             for update in &group.updates {
                 context.resolve(
-                    self.selection,
+                    &self.policies,
                     update.name,
-                    update.selection,
+                    &update.policies,
                     &mut data.fallbacks,
                 )?;
                 for desc in &update.inputs {
@@ -68,9 +69,9 @@ impl Program {
         }
         for item in &self.retained {
             context.resolve(
-                self.selection,
+                &self.policies,
                 item.name,
-                Selection::Automatic,
+                &Policies::default(),
                 &mut data.fallbacks,
             )?;
             for desc in item.inputs.iter() {
