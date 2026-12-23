@@ -83,9 +83,49 @@ During preparation, collect the authoritative targets declared by the attached t
 
 **Check** · Inspect a plan with two coupled write targets, a shared read-only input and a retained initial measurement. Verify that both targets appear as state, the input resolves once and retention grants no write access. Advance the run and check that the retained initial measurement remains unchanged.
 
+### I04 · Return an independent host result from observe
+
+At a completed boundary, `run.observe(&x)?` returns a value that ordinary Rust code can read immediately. Compute completes any necessary transfer before returning. The result remains valid after the run advances or is dropped. Observation preserves the run's authoritative state, step count and stochastic progression.
+
+To process data on the device, declare a derived expression and observe its result. For example, a reduction on a GPU can return a scalar to the host while the input field stays on the device. Include recurring observation and transfer costs in sustained timings.
+
+**Check** · Keep an observation across another step and the end of the run. Verify the original value remains accessible and unchanged. For a device-resident reduction, inspect transfers and verify that observing the scalar requires no readback of the input field.
+
+### I05 · Combine context defaults with local selections
+
+The execution context defines the available resources, mandatory limits and default preferences. A program can refine a default for its workload. An operation can further refine it for that operation. The planner resolves the applicable policies together.
+
+```rust
+let context = ExecutionContext::declare()
+    .select_device(Automatic);
+
+let program = Program::declare()
+    .transition(evolution)
+    .select_device(Preferred(Gpu));
+
+let plan = program.prepare(&context)?;
+```
+
+Every applicable `Required` constraint and resource limit remains binding. Reject incompatible requirements. Honor a feasible `Preferred` choice before comparing projected cost and report any unmet preference with its reason. Omission and explicit `Automatic` add no local preference. Both preserve applicable defaults and requirements. With no applicable preference, optimize across the admissible choices.
+
+| Available devices | Program policy | Operation policy | Expected outcome for the operation |
+| --- | --- | --- | --- |
+| CPU | `Preferred(Gpu)` | Omitted | Use CPU and report why GPU was unavailable. |
+| CPU | `Required(Gpu)` | `Automatic` | Fail preparation because the grant excludes GPU. |
+| CPU and GPU | `Preferred(Gpu)` | `Required(Cpu)` | Use CPU and report why the GPU preference could not be met. |
+| CPU and GPU | `Required(Gpu)` | `Required(Cpu)` | Reject the conflicting requirements. |
+
+**Check** · Exercise the cases above with implementations available on both devices. Verify that omission and explicit `Automatic` give the same choices at each scope. Confirm that `select_device(Required(Gpu))` never silently falls back to CPU.
+
+## First standalone compute consumer
+
+Use a separate consumer with only `staged-compute` as a direct dependency. The consumer supplies a transition that adds one to every element of a three-element integer array and a read-only sum. This small case checks the interface before performance qualification.
+
+Bind `[1, 2, 3]` before preparation. Prepare once and create three runs using the two borrows and final move shown above. Observe the first array before advancing it, then execute five steps on that run alone. Verify that the new array is `[6, 7, 8]`, its sum is `21`, and the saved observation and the other two runs still contain `[1, 2, 3]`. Inspect the plan for one discovered write target. Repeat with a GPU preference and a CPU-only grant to check the reported fallback.
+
 ## Implementation sequence
 
-1. Specify the [compute interface](#compute-interface) and the smallest standalone consumer that exercises it.
+1. Exercise the [compute interface](#compute-interface) with the [standalone consumer](#first-standalone-compute-consumer).
 2. Establish numerical references and matched native performance baselines under the [performance acceptance rule](STAGED-SUITE-ARCHITECTURE.md#performance-acceptance).
 3. Exercise one path through [math](MATH-DESIGN.md) and [physics](PHYSICS-DESIGN.md) using the public interfaces of the lower libraries.
 4. Verify standalone builds, numerical correctness and sustained cost before expanding coverage.

@@ -30,7 +30,7 @@ Scientific notation can hide the cost of intermediate values, memory traffic and
 | Prepare | The reachable graph, resolved constraints, eligible implementations, lifetime analysis and a reusable execution plan. |
 | Instantiate | Independent numerical state, initial values and run-specific workspaces. Runs may share the immutable plan. |
 | Execute | One or more checked state transitions. The engine may overlap work internally and keep current values on a device. |
-| Observe | An independent result at a completed boundary. Observation can recur between executions without advancing the state. |
+| Observe | An independent, host-accessible result at a completed boundary. Observation can recur between executions without advancing the state. |
 
 ## Framework decisions
 
@@ -74,7 +74,7 @@ Authoritative state is observable at successful execution boundaries. A derived 
 
 Derived expressions follow the current state by default. An explicit `.at_initialization()` retains the result for each run at its initial boundary. The choice is independent of destination identity.
 
-Observation preserves authoritative values, step count and stochastic coordinates. It must not silently replay past transitions. Scientific Workflow determines when results are requested and recorded.
+Observation returns a host-accessible value after any necessary transfer. A derived expression can run on the device so that only its result needs to reach the host. Observation preserves authoritative values, step count and stochastic coordinates. It must not silently replay past transitions. Scientific Workflow determines when results are requested and recorded.
 
 **Check** · Repeated read-only measurements leave the subsequent trajectory unchanged. A missing historical dependency produces an explicit failure.
 
@@ -86,7 +86,7 @@ Observation preserves authoritative values, step count and stochastic coordinate
 | `Preferred` | Honor the choice whenever feasible under mandatory constraints, including when another choice is projected to be faster. Report an unmet preference and its reason. |
 | `Automatic` | Seek the best projected performance among the admissible choices left by requirements and feasible preferences. Omission has this same meaning. |
 
-Selection records constraints before joint resolution. Scientific semantics, explicit precision requirements, ordering and resource ceilings remain mandatory. Reject inadmissible policy combinations at compile time wherever the types establish the conflict.
+The execution context supplies resources and defaults. Programs and operations can refine those defaults. Selection records constraints before joint resolution. Scientific semantics, explicit precision requirements, ordering and resource ceilings remain mandatory at every scope. Reject inadmissible policy combinations at compile time wherever the types establish the conflict.
 
 **Check** · With an unavailable GPU, a GPU requirement fails and a GPU preference permits a reported fallback. With two eligible devices, a feasible GPU preference wins even when the CPU has the lower estimated cost.
 
@@ -185,7 +185,7 @@ One immutable plan can instantiate independent runs. A further transition reads 
 
 First test mandatory requirements jointly. Reject contradictions with diagnostics identifying their sources. Honor jointly feasible preferences before minimizing cost. Report which preferences could not be met and why. Project connected workload cost, including reuse, memory pressure, transfers and synchronization. Report both planned alternatives and actual dispatch so that eligibility can be distinguished from execution.
 
-The policy names are fixed under F07. The precise Rust spelling for `select_*` remains open, including how to express explicit `Automatic` without requiring a concrete choice.
+The [compute interface](IMPLEMENTATION-PLAN.md#compute-interface) illustrates the device policy argument with `select_device(Required(Gpu))`, `select_device(Preferred(Gpu))` and `select_device(Automatic)`. Automatic selection requires no device argument.
 
 **Check** · Exercise required, preferred, omitted and explicit automatic selection on the same input. The last two admit the same choices. A faster incompatible provider must never win.
 
@@ -268,7 +268,7 @@ The [staged-physics design](PHYSICS-DESIGN.md) describes independent physical qu
 The following details remain open within the agreed architecture.
 
 - **Compute** · Concrete table layouts and identifiers, alias-region precision, cost estimates, search limits and the resolution of mutually incompatible preferences.
-- **Math and physics** · Exact Rust signatures, selection argument syntax and method-specific error and retry policies.
+- **Math and physics** · Exact Rust signatures, representation selection syntax and method-specific error and retry policies.
 - **Execution and recovery** · Concrete backend interfaces, diagnostic fields, checkpoint encoding and the precise compatibility rules for restoration.
 - **Verification** · Workload sizes, representative repetition counts, native comparators, numerical tolerances and the timing protocol for estimating uncertainty.
 
