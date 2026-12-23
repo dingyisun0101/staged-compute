@@ -178,6 +178,18 @@ The [spring-chain checks](https://github.com/dingyisun0101/staged-physics/blob/1
 
 These tests use [compute revision eec32aa](https://github.com/dingyisun0101/staged-compute/tree/eec32aa460508eb4e89ac617ba206697a40fed0d). They cover continuation within each provider. Cross-provider restart and sustained timing of periodic saves require separate evidence.
 
+#### Cross-provider checkpoint qualification
+
+The [compute checks](https://github.com/dingyisun0101/staged-compute/blob/2b981852d7ee8101870cd062dd45189993c4f54d/tests/migration.rs) exercise opt-in v2 migration. Each destination replays a trusted source fixture on a private run before importing a separate production checkpoint. A test provider agreed on the first step and diverged on the second. The second comparison rejected the route. Changes to the source identity, numerical contract, sampling record or fixed inputs also prevented migration.
+
+The [spring-chain checks](https://github.com/dingyisun0101/staged-physics/blob/41f07e5b49d9fa5a4922979717f9d9b2d902a6ac/tests/chain.rs) exercised serial CPU to CUDA and CUDA to serial CPU separately. Each destination replayed a 257-site fixture for one step and then 64 more. After migration at step 19, displacement, velocity and energy matched the independent discrete solver bitwise at steps 19, 20 and 84. Initial energy stayed fixed. The final state and energy also matched uninterrupted source execution.
+
+A [separate indexed test](https://github.com/dingyisun0101/staged-physics/blob/41f07e5b49d9fa5a4922979717f9d9b2d902a6ac/tests/support/indexed_migration.rs) changed devices at step 19 in both directions. All 1,027 items reproduced all 64 binary decisions against uninterrupted execution and direct indexed evaluation. [Math admission](https://github.com/dingyisun0101/staged-math/blob/a7bb24215dca25ee3259e75aaf31acc4eb64f324/docs/RANDOM.md#verified-migration) rejected a host-only normal transform on CUDA.
+
+Seven fresh consumers resolved the linked Git revisions. The v1 indexed walk retained the digest above. Both W01 workload sizes matched their full reference digests with serial CPU, four-worker CPU, CUDA and automatic placement. Automatic selected CUDA for both sizes.
+
+Qualification covers the supplied boundaries and relies on the model owner to declare the numerical environment and active samplers accurately. Replay is setup work. These checks did not measure recurring checkpoint costs.
+
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 
 For each matched comparison, measure the ratio of staged to native recurring time for the same completed work. Native parity is the optimization target. Formal acceptance requires the **one-sided 95% upper confidence bound** on that ratio to be **at most 1.10** before rounding. The equivalent upper bound on overhead is 10%. A median is useful during development and cannot establish qualification on its own.
