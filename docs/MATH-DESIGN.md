@@ -4,13 +4,21 @@ This document describes the proposed mathematical interface for the [staged suit
 
 ## Implementation status
 
-The [host math contract](https://github.com/dingyisun0101/staged-math/blob/992e56f3999632a5878d23edcee72b828093b391/docs/CONTRACT.md) covers live and initial expressions, exact conversions, independently typed declarations, axis permutations and checked roles. The [scalar checks](https://github.com/dingyisun0101/staged-math/blob/992e56f3999632a5878d23edcee72b828093b391/tests/scalars.rs) and [tensor checks](https://github.com/dingyisun0101/staged-math/blob/992e56f3999632a5878d23edcee72b828093b391/tests/tensors.rs) exercise the public API. The [example](https://github.com/dingyisun0101/staged-math/blob/992e56f3999632a5878d23edcee72b828093b391/examples/tensor.rs) aligns two instrument readings and updates one input.
+The [host math contract](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/docs/CONTRACT.md) covers live and initial expressions, exact conversions, independently typed declarations, axis permutations and checked roles. The [scalar checks](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/tests/scalars.rs) and [tensor checks](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/tests/tensors.rs) exercise the public API. The [example](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/examples/tensor.rs) aligns two instrument readings and updates one input.
 
-The [first binding example](https://github.com/dingyisun0101/staged-math/blob/992e56f3999632a5878d23edcee72b828093b391/examples/representation.rs) offers a complete generic computation at two explicitly authorized widths. [Preparation](CONTRACT.md#choosing-among-explicit-alternatives) checks the memory grant, device requirements and preferences before choosing a typed specialization. The operation owner still supplies separate typed handles and recurring cost estimates for those specializations. The [precision checks](https://github.com/dingyisun0101/staged-math/blob/992e56f3999632a5878d23edcee72b828093b391/tests/representations.rs) verify that later inputs, conversions and checkpoints cannot change the choice.
+The [first binding example](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/examples/representation.rs) describes one formula for a scalar and a tensor sharing a real representation. The [binding policy](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/src/binding.rs) controls which widths can be declared. The owner supplies the formula and an estimate of recurring cost for each viable plan. [Preparation](CONTRACT.md#choosing-among-explicit-alternatives) reports width-specific declaration errors, checks device requests and memory limits, then chooses among feasible plans.
 
-The [real binding policy](https://github.com/dingyisun0101/staged-math/blob/992e56f3999632a5878d23edcee72b828093b391/src/binding.rs) separates scientific permission from available implementations. The current interface supports one policy for a group of real operands, with a typed program and handles for each available width.
+**Resolve once** · A [prepared result](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/src/binding/program.rs) pairs the plan with its original typed handles. Match on `PreparedReal::F32` or `PreparedReal::F64` at setup. Each branch takes ordinary inputs and returns observations of its concrete type. Fixed-width declarations require no match.
 
-**Open interface decision** · For one declaration with multiple admitted widths, Rust callers can branch once on the prepared width and use concrete inputs and outputs inside that branch, or keep one interface with width-tagged inputs and results at the host boundary. Both approaches preserve the original declaration identity, choose the width during preparation and keep width dispatch out of the numerical loop. Fixed-width callers retain their current types.
+```rust
+let declaration = Real::unbound().allow_representation(F32).declare(&model)?;
+match declaration.prepare(&context, estimate_recurring_ps)? {
+    PreparedReal::F32(plan) => run_f32(plan)?,
+    PreparedReal::F64(plan) => run_f64(plan)?,
+}
+```
+
+The [precision checks](https://github.com/dingyisun0101/staged-math/blob/b9069327ad5193ae4566ed58c3f1e8a506fa2123/tests/representations.rs) cover input reuse, checkpoint compatibility, declaration failures and arithmetic errors. Preparing a declaration again at the same width preserves its field identities. Checkpoints require the same preparation. Execution never changes width to recover from failure.
 
 General scalar and tensor arithmetic currently runs on the host. The [paired workload qualification](IMPLEMENTATION-PLAN.md#backend-and-planner-qualification) covers the specified spring-chain operations and revisions only.
 
@@ -46,6 +54,19 @@ Preparation resolves the numerical representation of each unbound value under it
 An unconstrained `Real` admits **f64 only**. Omitting selection and asking for `Automatic` give the same default. The caller must explicitly admit f32 before the planner may consider it, even when f64 exceeds the available memory. Naming f32 in a required or preferred request is explicit admission. A required width restricts the result to that width. A preference for f64 alone never grants permission to use f32.
 
 The reason is numerical reproducibility. Adding 1 to 16,777,216 produces 16,777,217 at f64 and 16,777,216 at f32, even though both inputs are exact in each representation. Resource pressure must never introduce that change on its own. Scientific permission for both widths allows `Automatic` to optimize among them before the first binding. All subsequent changes require an explicit conversion.
+
+The current typed selection covers one group of operands that must share a width. Independent groups can use separate preparations, and a fixed-width program can contain distinct representations. The permission to combine independent width choices under a single grant remains open.
+
+To see why joint permission matters, start two scalar fields at 16,777,216 and increment each by 1 in its own transition. After one step, read both fields, explicitly widen any f32 observations to f64 and sum them. The fixed-width programs give the following results with the current host planner.
+
+| First field | Second field | Plan storage | Observed sum | Absolute error |
+| --- | --- | ---: | ---: | ---: |
+| f64 | f64 | 32 bytes | 33,554,434 | 0 |
+| f32 | f64 | 24 bytes | 33,554,433 | 1 |
+| f64 | f32 | 24 bytes | 33,554,433 | 1 |
+| f32 | f32 | 16 bytes | 33,554,432 | 2 |
+
+For an absolute error budget of 1, either field individually can use f32. Choosing f32 for both exceeds the budget. The budget here illustrates the scientific decision. The planner receives any resulting restrictions explicitly and performs no numerical error inference.
 
 **Check** · Verify that an operation restricted to real operands rejects a complex argument at compile time. Prepare separate real declarations with different supported width requirements and verify that each retains its requested width. Offer both widths under a grant that can hold only the f32 plan. Verify that default and automatic bindings fail and that explicit f32 permission admits the smaller plan.
 
