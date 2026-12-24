@@ -349,3 +349,63 @@ fn profile_must_cover_the_host_comparison_only_when_needed() -> Result<()> {
     ));
     Ok(())
 }
+
+#[cfg(feature = "parallel")]
+#[test]
+fn worker_ceiling_changes_mixed_placement_before_execution() -> Result<()> {
+    let mut tick = Field::new([])?;
+    let program = program(&mut tick, true, Automatic)?;
+    let two = cpu_profile("tick", 12_000, 9_000)?;
+    let four = CpuProfile::new(
+        "tick",
+        4.try_into().unwrap(),
+        [5, 15].map(|items| CpuCostPoint {
+            items,
+            serial_step_ps: 12_000,
+            parallel_step_ps: 7_000,
+        }),
+    )?;
+    for (cap, host_ps, threads, selected) in [
+        (1, 12_000, 1, None),
+        (3, 9_000, 2, None),
+        (4, 7_000, 4, Some(4)),
+    ] {
+        let ctx =
+            price(2).grant_cpu_profiles(cap.try_into().unwrap(), [four.clone(), two.clone()])?;
+        let plan = program.prepare(&ctx)?;
+        assert_eq!(
+            plan.cpu_estimates()[0],
+            CpuEstimate {
+                workers: threads,
+                step_ps: host_ps
+            }
+        );
+        assert_eq!(plan.projected_costs(), Some([host_ps, 8_000]));
+        assert_eq!(plan.cpu_workers(), selected);
+        assert_eq!(
+            plan.provider(),
+            if selected.is_some() {
+                "rayon"
+            } else {
+                "counter"
+            }
+        );
+        for policy in [Required(Cpu), Preferred(Cpu)] {
+            let host = program.prepare(&ctx.clone().select_device(policy))?;
+            assert_eq!(host.cpu_workers(), Some(threads));
+        }
+        assert_eq!(
+            program
+                .prepare(&ctx.clone().memory_limit(71))?
+                .cpu_workers(),
+            Some(threads)
+        );
+        assert_eq!(
+            program
+                .prepare(&ctx.select_device(Required(Mixed)))?
+                .cpu_workers(),
+            None
+        );
+    }
+    Ok(())
+}

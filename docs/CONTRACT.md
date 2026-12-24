@@ -90,22 +90,36 @@ For a retained live scalar, compute supplies a typed result slot for the duratio
 
 ### Planner-managed CPU execution
 
-With the `parallel` feature, an operation owner offers serial and partitioned implementations of a complete transition through `with_cpu_workload(name, items)`. Both paths use the same fields, workspace budget, ordering guarantees and publication boundary. The kernel borrows `Partitions`. Use `is_parallel()` to dispatch the prepared strategy and `try_for_each` to retain domain-specific errors across a joined pass. The earliest failing region in logical order supplies the error.
+With the `parallel` feature, a transition can offer serial and partitioned execution through `with_cpu_workload(name, items)`. Both paths preserve fields, scratch requirements, ordering and publication boundaries. The application grants resources when it declares the context. The operation owner supplies comparable whole-step costs for the environment and observation schedule.
 
 ```rust
-let costs = CpuProfile::new("solver", 4.try_into()?, [
-    CpuCostPoint { items: 100, serial_step_ps: 1_000, parallel_step_ps: 2_000 },
-    CpuCostPoint { items: 400, serial_step_ps: 4_000, parallel_step_ps: 2_500 },
-])?;
-let context = ExecutionContext::declare().grant_cpu_profile(costs)?;
+let points = |small, large| [
+    CpuCostPoint { items: 100, serial_step_ps: 100, parallel_step_ps: small },
+    CpuCostPoint { items: 900, serial_step_ps: 900, parallel_step_ps: large },
+];
+let two = CpuProfile::new("solver", 2.try_into()?, points(80, 500))?;
+let four = CpuProfile::new("solver", 4.try_into()?, points(130, 300))?;
+let context = ExecutionContext::declare().grant_cpu_profiles(4.try_into()?, [two, four])?;
 let plan = program.prepare(&context)?;
 ```
 
-The [profile](../src/profile.rs) includes a worker count of at least two, a workload name and ordered whole-step costs for the caller and that pool. Granting it creates a reusable pool. A later `cpu_workers` call replaces the profile with a fixed worker grant. Changing either grant invalidates setup calibration. No worker count is inferred from the machine.
+The illustrative costs are in picoseconds. At 100 items, two workers cost 80 against 100 for the caller and 130 for four workers. At 900 items, four workers win. Lowering the ceiling to three leaves the caller and two workers eligible. A ceiling of one retains only the serial estimate. The planner never interpolates across worker counts.
 
-When a matching profile covers the whole program, interpolate both host costs with the device profile rounding rule. Ties favor serial execution. Use the smaller host estimate in the existing CPU versus resident comparison, replacing the device grant's CPU estimate. The device term and mixed exchange prices stay unchanged. An equal device cost favors CPU. `Required(Cpu)` or a feasible CPU preference still permits both CPU paths. Resident requirements, feasible preferences and memory constraints retain precedence. Inspect `projected_cpu_costs()` for the serial and parallel estimates, `projected_costs()` for the effective CPU and resident totals, and `provider()` and `cpu_workers()` for the actual choice.
+| Grant | CPU alternatives |
+| --- | --- |
+| `cpu_workers(count)` | Use the fixed count. One means the caller alone. |
+| `grant_cpu_profile(profile)` | Rank the caller and one profiled count. |
+| `grant_cpu_profiles(ceiling, profiles)` | Rank the caller and each profiled count within the ceiling. |
 
-A profile is specific to one offered transition. With a profiled grant, untagged programs stay serial on CPU. A name mismatch, missing size coverage or additional transitions alongside a tagged transition leave the CPU comparison unresolved. If selection needs it, preparation returns `MissingCostEvidence`. A required resident block can run independently. The [joint selection tests](../tests/mixed.rs) cover these rules.
+The latest CPU grant replaces the previous one and invalidates setup calibration. Each [profile](../src/profile.rs) needs at least two workers and two strictly increasing item counts. Supply at least one profile. The worker counts must be distinct and all supplied profiles must agree on the workload name, item counts and serial measurements. Invalid sets return `InvalidCostProfile` before provisioning. The common grid gives every covered size a single serial estimate. Profiles may arrive in any order.
+
+**Preparation** · Interpolate each eligible profile over item count with the device rounding rule. Rank by recurring cost, breaking ties in favor of fewer workers. `Required(Cpu)` and feasible CPU preferences allow every eligible count. For Automatic, the best CPU cost replaces the device grant's CPU term. Charge mixed exchange once. An equal device cost favors CPU. Device requirements, preferences and memory admission still apply.
+
+The estimates cover one tagged transition. Untagged programs stay serial under profiled grants. A workload mismatch, an uncovered size or additional transitions beside a tagged one leave the CPU estimate unresolved. If placement needs the comparison, preparation returns `MissingCostEvidence`. A required resident block may run independently.
+
+**Execution** · Context clones and their plans share one pool, sized to the largest eligible count. A serial-only grant creates no pool. A narrower plan groups adjacent regions into at most its chosen number of concurrent jobs. Within each job the kernel sees the original regions in order. Each pass joins before publication. The earliest failing region in logical order supplies the error. Use `Partitions::workers()` for the selected concurrency, `is_parallel()` to branch and `try_for_each` to propagate domain errors. A small input can use fewer workers. The ceiling covers managed workers. Separate contexts with new grants, calling threads and user-created parallelism have separate resource costs. Calibrate each width under the intended shared pool configuration.
+
+**Inspection** · `Plan::cpu_estimates()` lists eligible CPU estimates in ranking order even when the accelerator wins. `projected_cpu_costs()` returns the serial and best pooled costs when both exist. `projected_costs()` gives the CPU and resident totals when compared. `provider()` and `cpu_workers()` report the actual placement. Resident plans report no CPU executor count. See the [worker ceiling tests](../tests/worker_ceiling.rs) and [joint selection tests](../tests/mixed.rs).
 
 ### Device cost profiles
 

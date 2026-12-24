@@ -50,3 +50,50 @@ fn retention_only_registers_its_inputs_and_cannot_create_writes() -> Result<()> 
     assert_eq!(run.observe(&initial)?, 42);
     Ok(())
 }
+
+#[cfg(feature = "parallel")]
+#[test]
+fn ceiling_provisions_only_the_largest_eligible_pool_and_shares_it() -> Result<()> {
+    use crate::{CpuCostPoint, CpuProfile};
+    use std::sync::Arc;
+    let profile = |workers: usize, cost: [u64; 2]| {
+        CpuProfile::new(
+            "work",
+            workers.try_into().unwrap(),
+            [4, 16]
+                .into_iter()
+                .zip(cost)
+                .map(|(items, parallel_step_ps)| CpuCostPoint {
+                    items,
+                    serial_step_ps: 100,
+                    parallel_step_ps,
+                }),
+        )
+    };
+    let ctx = ExecutionContext::declare().grant_cpu_profiles(
+        5.try_into().unwrap(),
+        [
+            profile(2, [20, 80])?,
+            profile(4, [80, 20])?,
+            profile(8, [1, 1])?,
+        ],
+    )?;
+    let pool = ctx.pool.as_ref().unwrap();
+    assert_eq!(pool.current_num_threads(), 4);
+    for (items, workers) in [(4, 2), (16, 4)] {
+        let mut field = Field::<i32>::new([items])?;
+        let step = Transition::ordered(&mut field, |mut x| {
+            x.update("copy", |a, b| {
+                b.copy_from_slice(a);
+                Ok(())
+            })
+        })?
+        .with_cpu_workload("work", items)?;
+        let plan = Program::declare().transition(step).prepare(&ctx.clone())?;
+        assert_eq!(plan.cpu_workers(), Some(workers));
+        assert!(Arc::ptr_eq(pool, plan.inner.pool.as_ref().unwrap()));
+    }
+    let caller = ctx.grant_cpu_profiles(1.try_into().unwrap(), [profile(2, [1, 1])?])?;
+    assert!(caller.pool.is_none());
+    Ok(())
+}

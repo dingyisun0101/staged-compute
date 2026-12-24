@@ -332,3 +332,33 @@ fn calibration_observations_and_deadlines_cannot_be_skipped() -> Result<()> {
     assert_eq!(a.generated.load(Relaxed), 0);
     Ok(())
 }
+
+#[cfg(feature = "parallel")]
+#[test]
+fn different_worker_grants_do_not_share_setup_measurements() -> Result<()> {
+    let a = sample("work")?;
+    let b = sample("work")?;
+    let profile = CpuProfile::new(
+        "work",
+        2.try_into().unwrap(),
+        [1, 2].map(|items| CpuCostPoint {
+            items,
+            serial_step_ps: 10,
+            parallel_step_ps: 8,
+        }),
+    )?;
+    let ctx = context(2, 16)?.grant_cpu_profile(profile.clone())?;
+    let steps = |ctx: &ExecutionContext| -> Result<u64> {
+        let r =
+            ctx.prepare_alternatives(Automatic, [(1, &a.program), (2, &b.program)], |_, _| None)?;
+        Ok(r.calibration.unwrap().executed_steps)
+    };
+    assert_eq!(steps(&ctx)?, 16);
+    assert_eq!(steps(&ctx.clone())?, 0);
+    let smaller = ctx
+        .clone()
+        .grant_cpu_profiles(1.try_into().unwrap(), [profile])?;
+    assert_eq!(steps(&smaller)?, 16);
+    assert_eq!(steps(&ctx)?, 0);
+    Ok(())
+}

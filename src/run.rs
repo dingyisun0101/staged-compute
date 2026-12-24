@@ -1,5 +1,5 @@
 use crate::{
-    Error, Inputs, Observable, Plan, Result,
+    Error, Inputs, Observable, Partitions, Plan, Result,
     field::Buffer,
     observe::Snapshot,
     provider::ReductionTarget,
@@ -176,9 +176,9 @@ impl Run {
         let tables = &mut self.tables;
         let buffers = &mut self.buffers;
         let completed = &mut self.completed;
-        let mut execute = |parallel| {
+        let mut execute = |partitions: &Partitions| {
             let mut batch = match p.instructions.as_slice() {
-                [single] => single.batch[usize::from(parallel)],
+                [single] => single.batch[usize::from(partitions.is_parallel())],
                 _ => 1,
             };
             'next: while *completed < end {
@@ -193,10 +193,10 @@ impl Run {
                     let (inputs, outputs) = buffers.split_at_mut(op.first_output);
                     let outputs = &mut outputs[..op.targets().len()];
                     let result = match &op.invoke {
-                        Kernel::Shared(call) => call(inputs, &op.reads, outputs, parallel, steps),
+                        Kernel::Shared(call) => call(inputs, &op.reads, outputs, partitions, steps),
                         Kernel::Local { .. } => {
                             let call = calls.next().expect("bound host workspace");
-                            call(inputs, &op.reads, outputs, parallel, steps, tables)
+                            call(inputs, &op.reads, outputs, partitions, steps, tables)
                         }
                     };
                     if let Err(cause) = result {
@@ -232,9 +232,11 @@ impl Run {
         };
         #[cfg(feature = "parallel")]
         if let Some(pool) = &p.pool {
-            return pool.install(|| execute(true));
+            let workers = self.plan.cpu_workers().expect("host plan");
+            return pool
+                .install(|| execute(&Partitions::pooled(workers, pool.current_num_threads())));
         }
-        execute(false)
+        execute(&Partitions::serial())
     }
 
     /// The last confirmed count can be inspected even when device contents are uncertain.

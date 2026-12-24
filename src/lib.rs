@@ -70,7 +70,7 @@ pub use fixed::FixedTable;
 pub use observe::{Measurement, Observable};
 pub use plan::{Instruction, Plan, Program};
 pub use portable::{CheckpointSchema, MigrationSampling, MigrationSchema, VerifiedMigration};
-pub use profile::{CostPoint, CostProfile};
+pub use profile::{CostPoint, CostProfile, CpuEstimate};
 #[cfg(feature = "parallel")]
 pub use profile::{CpuCostPoint, CpuProfile};
 pub use provider::{DeviceBindings, DeviceBlock, DeviceField, DeviceInputs, ReductionKey};

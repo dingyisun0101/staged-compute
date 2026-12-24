@@ -134,16 +134,16 @@ impl Program {
         // Compute admission once. A host-only overflow can still admit a resident block.
         data.host = data.host_budget(context.limit);
         #[cfg(feature = "parallel")]
-        if let Some(profile) = &context.cpu_profile
+        if let Some(profiles) = &context.cpu_profiles
             && self.groups.iter().any(|g| g.cpu_workload.is_some())
         {
             // Do not apply one transition's measurements to a longer program.
             if let [group] = self.groups.as_slice()
                 && let Some((name, items)) = group.cpu_workload
             {
-                data.cpu_costs = profile.costs(name, items)?;
+                data.cpu_estimates = profiles.estimates(name, items)?;
             }
-            data.missing_cpu_costs = data.cpu_costs.is_none();
+            data.missing_cpu_costs = data.cpu_estimates.is_empty();
         }
         // A candidate owns the whole ordered schedule. Admit every retained
         // measurement, resolve one placement and charge the block exactly once.
@@ -206,10 +206,11 @@ impl Program {
                 return Err(Error::MissingCostEvidence);
             }
             #[cfg(feature = "parallel")]
-            if context.cpu_profile.is_none()
+            if context.cpu_profiles.is_none()
                 || data
-                    .cpu_costs
-                    .is_some_and(|[serial, parallel]| parallel < serial)
+                    .cpu_estimates
+                    .first()
+                    .is_some_and(|best| best.workers > 1)
             {
                 data.pool = context.pool.clone();
             }
@@ -306,7 +307,8 @@ pub(crate) struct Prepared {
     pub(crate) factory: Option<Arc<crate::provider::Factory>>,
     pub(crate) provider: Option<&'static str>,
     pub(crate) projection: Option<[u128; 2]>,
-    pub(crate) cpu_costs: Option<[u128; 2]>,
+    /// Ranked once before device placement. The first entry is the CPU winner.
+    pub(crate) cpu_estimates: Vec<crate::CpuEstimate>,
     pub(crate) missing_cpu_costs: bool,
     pub(crate) exchange: Option<crate::HostExchange>,
     #[cfg(feature = "parallel")]
@@ -576,19 +578,33 @@ impl Plan {
     pub fn host_exchange(&self) -> Option<crate::HostExchange> {
         self.inner.exchange
     }
-    /// Serial and pooled CPU picoseconds per step when a CPU profile applies.
-    pub fn projected_cpu_costs(&self) -> Option<[u128; 2]> {
-        self.inner.cpu_costs
+    /// Eligible CPU strategies in increasing (time, worker count) order.
+    /// An empty slice means no matching CPU profile was evaluated. The first
+    /// estimate remains the best CPU option even when a resident path wins.
+    pub fn cpu_estimates(&self) -> &[crate::CpuEstimate] {
+        &self.inner.cpu_estimates
     }
-    /// Granted CPU workers for a selected host plan. Resident blocks report
-    /// no host pool, including mixed blocks with their own host orchestration.
+    /// Serial and fastest eligible pooled CPU picoseconds per step.
+    /// Returns no pair when the ceiling permits only the serial estimate.
+    pub fn projected_cpu_costs(&self) -> Option<[u128; 2]> {
+        let costs = self.cpu_estimates();
+        let serial = costs.iter().find(|cost| cost.workers == 1)?;
+        let pooled = costs.iter().find(|cost| cost.workers > 1)?;
+        Some([serial.step_ps, pooled.step_ps])
+    }
+    /// Selected CPU concurrency, including one for a serial caller. Resident
+    /// blocks report no host pool, including mixed blocks with host orchestration.
     pub fn cpu_workers(&self) -> Option<usize> {
         if self.inner.factory.is_some() {
             return None;
         }
         #[cfg(feature = "parallel")]
         if let Some(pool) = &self.inner.pool {
-            return Some(pool.current_num_threads());
+            return Some(
+                self.cpu_estimates()
+                    .first()
+                    .map_or_else(|| pool.current_num_threads(), |cost| cost.workers),
+            );
         }
         Some(1)
     }

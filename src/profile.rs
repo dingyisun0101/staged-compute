@@ -84,6 +84,12 @@ impl Curve {
         Ok(Self(points))
     }
 
+    #[cfg(feature = "parallel")]
+    fn same_serial_reference(&self, other: &Self) -> bool {
+        let serial = |(items, costs): &(usize, [u64; 2])| (*items, costs[0]);
+        self.0.iter().map(serial).eq(other.0.iter().map(serial))
+    }
+
     fn costs(&self, items: usize) -> Result<Option<[u128; 2]>> {
         let points = &self.0;
         match points.binary_search_by_key(&items, |p| p.0) {
@@ -114,7 +120,7 @@ pub struct CpuCostPoint {
     pub items: usize,
     /// Picoseconds per step without a worker pool.
     pub serial_step_ps: u64,
-    /// Picoseconds per step with all granted workers, including synchronization.
+    /// Picoseconds per step at this profile's worker count, including synchronization.
     pub parallel_step_ps: u64,
 }
 
@@ -151,11 +157,84 @@ impl CpuProfile {
             curve,
         })
     }
+}
 
-    pub(crate) fn costs(&self, workload: &str, items: usize) -> Result<Option<[u128; 2]>> {
-        if workload != self.workload {
-            return Ok(None);
+/// Estimated time for one eligible CPU strategy, including recurring joins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpuEstimate {
+    /// One for the serial caller, otherwise the maximum concurrent workers.
+    pub workers: usize,
+    /// Complete recurring time in picoseconds per step.
+    pub step_ps: u128,
+}
+
+/// Profiles share one serial reference. The largest eligible count sizes
+/// the only pool shared by this context, its clones and their host plans.
+#[cfg(feature = "parallel")]
+#[derive(Clone, Debug)]
+pub(crate) struct CpuProfiles {
+    profiles: Arc<[CpuProfile]>,
+    pub(crate) capacity: std::num::NonZeroUsize,
+}
+
+#[cfg(feature = "parallel")]
+impl CpuProfiles {
+    pub(crate) fn new(
+        ceiling: std::num::NonZeroUsize,
+        profiles: impl IntoIterator<Item = CpuProfile>,
+    ) -> Result<Self> {
+        let mut profiles: Vec<_> = profiles.into_iter().collect();
+        profiles.sort_unstable_by_key(|p| p.workers);
+        let first = profiles.first().ok_or(Error::InvalidCostProfile)?;
+        // A common grid gives each size one unambiguous serial comparison.
+        let same_reference = |p: &CpuProfile| {
+            p.workload == first.workload && p.curve.same_serial_reference(&first.curve)
+        };
+        if profiles
+            .windows(2)
+            .any(|pair| pair[0].workers == pair[1].workers)
+            || !profiles.iter().skip(1).all(same_reference)
+        {
+            return Err(Error::InvalidCostProfile);
         }
-        self.curve.costs(items)
+        let eligible = profiles.partition_point(|p| p.workers <= ceiling);
+        let capacity = if eligible == 0 {
+            std::num::NonZeroUsize::MIN
+        } else {
+            profiles[eligible - 1].workers
+        };
+        // Keep the serial baseline even when every pool is over the limit.
+        profiles.truncate(eligible.max(1));
+        Ok(Self {
+            profiles: profiles.into(),
+            capacity,
+        })
+    }
+
+    /// Interpolate for work size only. Never infer an unmeasured worker count.
+    pub(crate) fn estimates(&self, workload: &str, items: usize) -> Result<Vec<CpuEstimate>> {
+        if workload != self.profiles[0].workload {
+            return Ok(Vec::new());
+        }
+        let mut estimates = Vec::with_capacity(1 + self.profiles.len());
+        for profile in self.profiles.iter() {
+            let Some([serial, parallel]) = profile.curve.costs(items)? else {
+                return Ok(Vec::new());
+            };
+            if estimates.is_empty() {
+                estimates.push(CpuEstimate {
+                    workers: 1,
+                    step_ps: serial,
+                });
+            }
+            if profile.workers <= self.capacity {
+                estimates.push(CpuEstimate {
+                    workers: profile.workers.get(),
+                    step_ps: parallel,
+                });
+            }
+        }
+        estimates.sort_unstable_by_key(|cost| (cost.step_ps, cost.workers));
+        Ok(estimates)
     }
 }

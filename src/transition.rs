@@ -50,18 +50,77 @@ pub struct Tile {
 /// In a worker pool the first failing region in index order supplies the error.
 pub struct Partitions {
     #[cfg(feature = "parallel")]
-    parallel: bool,
+    workers: usize,
+    #[cfg(feature = "parallel")]
+    limited: bool,
     // Keep this grant inside the executor thread that invokes the kernel.
     _local: std::marker::PhantomData<*const ()>,
 }
 
 impl Partitions {
+    pub(crate) fn serial() -> Self {
+        Self {
+            #[cfg(feature = "parallel")]
+            workers: 1,
+            #[cfg(feature = "parallel")]
+            limited: false,
+            _local: std::marker::PhantomData,
+        }
+    }
+
+    /// A plan can use a smaller share of its context's pool.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn pooled(workers: usize, capacity: usize) -> Self {
+        debug_assert!((2..=capacity).contains(&workers));
+        Self {
+            workers,
+            limited: workers < capacity,
+            _local: std::marker::PhantomData,
+        }
+    }
+
+    /// Upper bound on simultaneous region callbacks for one joined pass.
+    /// A serial caller has one. Small inputs may expose fewer regions.
+    pub fn workers(&self) -> usize {
+        #[cfg(feature = "parallel")]
+        return self.workers;
+        #[cfg(not(feature = "parallel"))]
+        1
+    }
+
     /// Whether preparation assigned this kernel to a resident worker pool.
     pub fn is_parallel(&self) -> bool {
-        #[cfg(feature = "parallel")]
-        return self.parallel;
-        #[cfg(not(feature = "parallel"))]
-        false
+        self.workers() > 1
+    }
+
+    /// Keep each region and its error index intact. A narrower plan groups
+    /// adjacent regions into at most `workers` sequential folds without a
+    /// temporary table. All plans use the same pool and join before publication.
+    #[cfg(feature = "parallel")]
+    fn dispatch<I, E>(
+        &self,
+        regions: I,
+        work: impl Fn(I::Item) -> std::result::Result<(), E> + Send + Sync,
+    ) -> std::result::Result<(), E>
+    where
+        I: rayon::iter::IndexedParallelIterator,
+        E: Send,
+    {
+        use rayon::prelude::*;
+        if self.limited && regions.len() > self.workers {
+            let group = regions.len().div_ceil(self.workers);
+            return regions
+                .fold_chunks(
+                    group,
+                    || None,
+                    |error, region| error.or_else(|| work(region).err()),
+                )
+                .find_map_first(std::convert::identity)
+                .map_or(Ok(()), Err);
+        }
+        regions
+            .find_map_first(|region| work(region).err())
+            .map_or(Ok(()), Err)
     }
 
     /// Split a buffer at multiples of the requested number of sites.
@@ -84,13 +143,11 @@ impl Partitions {
     ) -> std::result::Result<(), E> {
         let size = sites.get();
         #[cfg(feature = "parallel")]
-        if self.parallel && out.len() > size {
+        if self.is_parallel() && out.len() > size {
             use rayon::prelude::*;
-            return out
-                .par_chunks_mut(size)
-                .enumerate()
-                .find_map_first(|(k, chunk)| work(k * size, chunk).err())
-                .map_or(Ok(()), Err);
+            return self.dispatch(out.par_chunks_mut(size).enumerate(), |(k, chunk)| {
+                work(k * size, chunk)
+            });
         }
         let _ = size;
         work(0, out)
@@ -109,14 +166,13 @@ impl Partitions {
         }
         let size = sites.get();
         #[cfg(feature = "parallel")]
-        if self.parallel && a.len() > size {
+        if self.is_parallel() && a.len() > size {
             use rayon::prelude::*;
-            return a
+            let regions = a
                 .par_chunks_mut(size)
                 .zip(b.par_chunks_mut(size))
-                .enumerate()
-                .find_map_first(|(k, (x, y))| work(k * size, x, y).err())
-                .map_or(Ok(()), Err);
+                .enumerate();
+            return self.dispatch(regions, |(k, (x, y))| work(k * size, x, y));
         }
         let _ = size;
         work(0, a, b)
@@ -254,7 +310,7 @@ impl<T: Element> State<'_, T> {
         let invoke = move |buffers: &[Buffer],
                            slots: &[usize],
                            outputs: &mut [Buffer],
-                           _parallel: bool,
+                           partitions: &Partitions,
                            steps: u8| {
             let [a, b] = outputs else {
                 unreachable!("paired output")
@@ -262,18 +318,13 @@ impl<T: Element> State<'_, T> {
             let old = (slice(&buffers[slots[0]]), slice(&buffers[slots[1]]));
             let p = slice::<T>(&buffers[slots[2]])[0];
             let out = (workspace(a), workspace(b));
-            #[cfg(feature = "parallel")]
-            if _parallel {
-                use rayon::prelude::*;
-                let size = tile.sites.get();
-                return out
-                    .0
-                    .par_chunks_mut(size)
-                    .zip(out.1.par_chunks_mut(size))
-                    .enumerate()
-                    .try_for_each(|(i, chunk)| kernel(old, p, i * size, steps, chunk));
+            // Parallel tiled writes have no callbacks when there are no tiles.
+            if partitions.is_parallel() && out.0.is_empty() {
+                return Ok(());
             }
-            kernel(old, p, 0, steps, out)
+            partitions.for_each_pair(out.0, out.1, tile.sites, |start, a, b| {
+                kernel(old, p, start, steps, (a, b))
+            })
         };
         self.draft.0.borrow_mut().push(Update {
             name,
@@ -423,7 +474,7 @@ impl<T: Element> State<'_, T> {
         }
         let mut inputs = vec![self.field.desc.clone(), other.field.desc.clone()];
         inputs.extend(reads.dependencies().0);
-        let invoke = binding.bind(move |buffers, slots, outputs, _parallel, count, scratch| {
+        let invoke = binding.bind(move |buffers, slots, outputs, partitions, count, scratch| {
             let [first, second] = outputs else {
                 unreachable!("two prepared outputs")
             };
@@ -434,11 +485,7 @@ impl<T: Element> State<'_, T> {
                     slots: &slots[2..],
                 }),
                 (workspace(first), workspace(second)),
-                &Partitions {
-                    #[cfg(feature = "parallel")]
-                    parallel: _parallel,
-                    _local: std::marker::PhantomData,
-                },
+                partitions,
                 count,
                 scratch,
             )

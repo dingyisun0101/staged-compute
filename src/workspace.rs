@@ -2,7 +2,7 @@
 //! shareable plan metadata. A bound call owns the actual typed value.
 
 use crate::{
-    Error, FixedTable, Result, ScratchPool,
+    Error, FixedTable, Partitions, Result, ScratchPool,
     field::Buffer,
     fixed::{Setup, Spec, Storage},
 };
@@ -113,9 +113,11 @@ impl<W: Send + 'static> Workspace<W> {
     }
 }
 
-type Shared = dyn Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8) -> Result<()> + Send + Sync;
+type Shared =
+    dyn Fn(&[Buffer], &[usize], &mut [Buffer], &Partitions, u8) -> Result<()> + Send + Sync;
 pub(crate) type Local = Box<
-    dyn FnMut(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut [Storage]) -> Result<()> + Send,
+    dyn FnMut(&[Buffer], &[usize], &mut [Buffer], &Partitions, u8, &mut [Storage]) -> Result<()>
+        + Send,
 >;
 
 /// Only workspace users need a run-local closure. The existing path shares
@@ -136,7 +138,14 @@ pub(crate) trait Bind {
     type Scratch;
     fn bind(
         self,
-        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut Self::Scratch) -> Result<()>
+        call: impl Fn(
+            &[Buffer],
+            &[usize],
+            &mut [Buffer],
+            &Partitions,
+            u8,
+            &mut Self::Scratch,
+        ) -> Result<()>
         + Send
         + Sync
         + 'static,
@@ -147,7 +156,7 @@ impl Bind for () {
     type Scratch = ();
     fn bind(
         self,
-        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut ()) -> Result<()>
+        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], &Partitions, u8, &mut ()) -> Result<()>
         + Send
         + Sync
         + 'static,
@@ -162,7 +171,7 @@ impl<W: Send + 'static> Bind for Workspace<W> {
     type Scratch = W;
     fn bind(
         self,
-        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut W) -> Result<()>
+        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], &Partitions, u8, &mut W) -> Result<()>
         + Send
         + Sync
         + 'static,

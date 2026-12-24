@@ -181,7 +181,7 @@ pub struct ExecutionContext {
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<std::sync::Arc<rayon::ThreadPool>>,
     #[cfg(feature = "parallel")]
-    pub(crate) cpu_profile: Option<crate::CpuProfile>,
+    pub(crate) cpu_profiles: Option<crate::profile::CpuProfiles>,
     pub(crate) limit: Option<usize>,
 }
 
@@ -252,7 +252,7 @@ impl ExecutionContext {
     #[cfg(feature = "parallel")]
     pub fn cpu_workers(mut self, count: std::num::NonZeroUsize) -> Result<Self> {
         self.changed_grant();
-        self.cpu_profile = None;
+        self.cpu_profiles = None;
         self.pool = if count.get() == 1 {
             None
         } else {
@@ -265,15 +265,43 @@ impl ExecutionContext {
         Ok(self)
     }
 
-    /// Grant a resident pool and let preparation rank serial and pooled CPU
-    /// work before comparing the winning CPU costs with a resident block.
+    /// Rank the caller and one measured worker count.
     #[cfg(feature = "parallel")]
     pub fn grant_cpu_profile(self, profile: crate::CpuProfile) -> Result<Self> {
-        let mut context = self.cpu_workers(profile.workers)?;
-        if context.pool.as_ref().map(|p| p.current_num_threads()) != Some(profile.workers.get()) {
+        self.grant_cpu_profiles(profile.workers, [profile])
+    }
+
+    /// Rank the serial caller and measured worker counts up to `ceiling`.
+    /// Supply at least one profile, with distinct worker counts and identical
+    /// workload, item counts and serial measurements. Input order is immaterial.
+    /// A ceiling below all measured counts admits only the serial CPU path.
+    ///
+    /// The context and its clones share a single pool sized to the largest
+    /// eligible count. Each plan bounds concurrency within that pool.
+    ///
+    /// ```
+    /// use staged_compute::{CpuCostPoint, CpuProfile, ExecutionContext};
+    /// let points = |small, large| [
+    ///     CpuCostPoint { items: 100, serial_step_ps: 100, parallel_step_ps: small },
+    ///     CpuCostPoint { items: 900, serial_step_ps: 900, parallel_step_ps: large },
+    /// ];
+    /// let two = CpuProfile::new("solver", 2.try_into()?, points(80, 500))?;
+    /// let four = CpuProfile::new("solver", 4.try_into()?, points(130, 300))?;
+    /// let ctx = ExecutionContext::declare().grant_cpu_profiles(4.try_into()?, [two, four])?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[cfg(feature = "parallel")]
+    pub fn grant_cpu_profiles(
+        self,
+        ceiling: std::num::NonZeroUsize,
+        profiles: impl IntoIterator<Item = crate::CpuProfile>,
+    ) -> Result<Self> {
+        let profiles = crate::profile::CpuProfiles::new(ceiling, profiles)?;
+        if profiles.capacity.get() > rayon::max_num_threads() {
             return Err(Error::InvalidCostProfile);
         }
-        context.cpu_profile = Some(profile);
+        let mut context = self.cpu_workers(profiles.capacity)?;
+        context.cpu_profiles = Some(profiles);
         Ok(context)
     }
 
@@ -339,14 +367,14 @@ impl ExecutionContext {
                 GpuCost::Linear(linear) => Some(linear.costs(gpu.len)?),
                 GpuCost::Profile(profile) => profile.costs(placement, gpu.name, gpu.len)?,
             };
-            // A CPU profile supplies both host costs. A device-only profile
+            // Use the best eligible host cost. A device-only profile
             // supplies the host estimate only when no CPU comparison is requested.
             if data.missing_cpu_costs {
                 data.projection = None;
-            } else if let (Some([serial, parallel]), Some([host, _])) =
-                (data.cpu_costs, &mut data.projection)
+            } else if let (Some(cpu), Some([host, _])) =
+                (data.cpu_estimates.first(), &mut data.projection)
             {
-                *host = serial.min(parallel);
+                *host = cpu.step_ps;
             }
             if let (Some([_, gpu_ps]), Some(exchange)) = (&mut data.projection, gpu.exchange) {
                 *gpu_ps = self
