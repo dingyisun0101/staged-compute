@@ -94,6 +94,8 @@ The execution context supplies resources and defaults. Programs and operations c
 
 Resolve stable decisions in preparation. Preserve alternatives and selection rules when necessary facts become available only at runtime. The resulting plan is reusable across independent runs. Runtime selection must remain within the prepared alternatives and preserve all constraints. Autonomous replanning and continuous tuning are outside the initial design.
 
+A [device cost profile](CONTRACT.md#device-cost-profiles) can supply measured per-step costs at several work sizes for one provider and placement class. Interpolate between neighboring measurements once during preparation. Include observations at the intended cadence and price mixed transfers once. Missing coverage leaves the cost unknown. Validate a profile with fresh sizes before relying on its placement decisions.
+
 When eligible alternatives lack comparable estimates, [bounded setup calibration](CONTRACT.md#bounded-calibration-at-setup) can rank them using isolated representative workloads. The measured batches include recurring observations and transfers. Report the cost of calibration separately as setup. Reuse readings only for compatible declarations, providers, workloads and grants.
 
 Resolve the experiment's numerical representations once. For a [declared sweep](MATH-DESIGN.md#selecting-across-a-declared-sweep), check all workloads before choosing. Require one assignment that fits every case, honor feasible preferences and minimize total projected recurring cost over the expected work. Preserve each case's own placement and reusable plan.
