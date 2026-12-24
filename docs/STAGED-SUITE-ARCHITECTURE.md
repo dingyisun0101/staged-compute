@@ -94,6 +94,8 @@ The execution context supplies resources and defaults. Programs and operations c
 
 Resolve stable decisions in preparation. Preserve alternatives and selection rules when necessary facts become available only at runtime. The resulting plan is reusable across independent runs. Runtime selection must remain within the prepared alternatives and preserve all constraints. Autonomous replanning and continuous tuning are outside the initial design.
 
+For operations that offer [serial and parallel CPU execution](CONTRACT.md#planner-managed-cpu-execution), compare complete steps on the caller and the granted pool during preparation. A CPU requirement admits either strategy. Under Automatic, compare the best eligible CPU cost with eligible accelerator costs. Preserve the operation's declared order and failure boundaries across partitions. Count pool creation once and include dispatch and joins in recurring work.
+
 A [device cost profile](CONTRACT.md#device-cost-profiles) can supply measured per-step costs at several work sizes for one provider and placement class. Interpolate between neighboring measurements once during preparation. Include observations at the intended cadence and price mixed transfers once. Missing coverage leaves the cost unknown. Validate a profile with fresh sizes before relying on its placement decisions.
 
 When eligible alternatives lack comparable estimates, [bounded setup calibration](CONTRACT.md#bounded-calibration-at-setup) can rank them using isolated representative workloads. The measured batches include recurring observations and transfers. Report the cost of calibration separately as setup. Reuse readings only for compatible declarations, providers, workloads and grants.
