@@ -109,6 +109,10 @@ A prescribed method uses the supplied time increment for each step. An adaptive 
 
 A persistent connection has a logical ID for its entire lifetime. The endpoints are data. A model may enforce at most one active connection per pair or allow several. Each accepted formation has its own ID, including a new formation between previously connected endpoints. Breaking a connection retires its ID. Storage can be reused immediately once prior reads finish.
 
+[W04](IMPLEMENTATION-PLAN.md#w04--interacting-particles-with-changing-neighborhoods) evaluates formation and breakage only at declared step boundaries. Each integration stage reads the same active connection IDs. Geometric eligibility and continuous forces can change with the stage state. For a transition after integration, evaluate the connection rule on the combined endpoint value. Internal stage values, including a final derivative evaluation at the end time, cannot stand in for that endpoint.
+
+A brief encounter entirely between boundaries can affect the geometric force without forming a persistent connection. W04 performs no within-step event search or subdivision to locate such an encounter. A future method that resolves crossings would have to specify timing, ordering and retry behavior explicitly.
+
 A connection keeps its ID and attributes across reordering, compaction and restart. The model supplies enough information to distinguish simultaneous formations. Given the same accepted events and starting state, ID assignment must be independent of candidate traversal, worker scheduling and storage layout. A failed or rejected step cannot consume an ID. Report exhaustion before reuse or wraparound.
 
 Publish the active IDs, endpoints, attributes and any state needed to assign future IDs together. Checkpoint that state even when no connections remain. For example, saving only the largest *active* ID loses information when the most recently formed connection breaks.

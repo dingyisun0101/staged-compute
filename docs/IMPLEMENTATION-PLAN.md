@@ -325,6 +325,8 @@ W04 covers both kinds of interaction.
 - **Geometric interactions** derive their current membership from positions at the required integration stage. Search structures can be rebuilt. A change in storage or traversal order must preserve physical membership.
 - **Persistent connections** can form, evolve and break through explicit [transitions](PHYSICS-DESIGN.md#p04--combine-independent-interaction-contributions). A pair leaving the search neighborhood remains connected until the model breaks the connection. Force evaluations and observations only read connection state. A rejected trial cannot publish a change.
 
+**Timing** · W04 checks formation and breakage only at declared step boundaries. In a post-integration update, advance the motion with the current connections, evaluate changes at the integrated endpoint, then publish motion and connection state together. Repeat the boundary rule for every applicable logical step inside a batch. A restart at a completed boundary continues from the published membership without repeating that boundary. W04 can miss a brief contact between checks.
+
 Each new connection receives an [independent logical ID](PHYSICS-DESIGN.md#p07--give-each-persistent-connection-its-own-identity). Reconnecting the same endpoints starts a new lifetime. Checkpoint the IDs, logical endpoints, active membership, attributes and any state needed to assign future IDs and continue the evolution. Restoring a run must preserve differences between histories even when the current positions coincide. Rebuilding the spatial index must leave these differences intact.
 
 **Check** · Compare geometric membership and forces with an independent all-pairs calculation as a pair enters and leaves range. Separately check formation, evolution and breakage against a known sequence of connection states. Compare uninterrupted and restarted trajectories, including a restart while a connected pair is outside the search radius. Repeat after a storage permutation. Apply the existing replay and sustained-cost criteria to both cases.
@@ -333,7 +335,11 @@ The [single-pair compute test](../tests/relation_state.rs) uses scripted motion 
 
 The [physics identity tests](https://github.com/dingyisun0101/staged-physics/blob/ff3104bb1e9b75bb745dc29be7560f4296eca3a4/tests/connection_identity.rs) start two connections on the same pair. ID 1 moves to another row and retains its indexed random mark. ID 2 retires. A restart followed by a new formation yields ID 3. Reversing input order preserves the marks and checkpoint bytes. Exhausting the ID space, including partway through a batch, leaves the previous host checkpoint unchanged.
 
-This fixture uses a checked counter and orders accepted formations by explicit event keys. The numbering scheme belongs to the fixture. These host checks use scripted events. Pair discovery, a physical law, the particle interface and provider performance remain open.
+This fixture uses a checked counter and orders accepted formations by explicit event keys. The numbering scheme belongs to the fixture. The identity test uses scripted events.
+
+The [boundary checks](https://github.com/dingyisun0101/staged-physics/blob/c1e4bd3a96901eefa146dc9426ffd30471b85c20/verification/w04/README.md#connection-timing) exercise two springs in one relative coordinate. A brief encounter changes the motion at intermediate RK4 stages without issuing an ID. In the second case the final stage and the integrated endpoint give different formation and breakage decisions. Ordinary stepping, a batch and a restart agree on the endpoint decisions. A failed formation also discards the proposed motion.
+
+These host fixtures check the discrete contract on a fixed pair. Pair discovery, the workload law, the particle interface and provider performance remain open.
 
 ## Validation before expansion
 
