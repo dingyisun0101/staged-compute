@@ -48,6 +48,66 @@ pub struct Tile {
     pub steps: std::num::NonZeroU8,
 }
 
+/// Work on disjoint regions of private scratch inside a running kernel.
+/// A pass joins before returning. A serial grant receives one whole slice.
+/// In a worker pool the first failing region in index order supplies the error.
+pub struct Partitions {
+    #[cfg(feature = "parallel")]
+    parallel: bool,
+    // Keep this grant inside the executor thread that invokes the kernel.
+    _local: std::marker::PhantomData<*const ()>,
+}
+
+impl Partitions {
+    /// Split a buffer at multiples of the requested number of sites.
+    /// The callback gets the global start index and the writable region.
+    pub fn for_each<T: Send>(
+        &self,
+        out: &mut [T],
+        sites: std::num::NonZeroUsize,
+        work: impl Fn(usize, &mut [T]) -> Result<()> + Sync,
+    ) -> Result<()> {
+        let size = sites.get();
+        #[cfg(feature = "parallel")]
+        if self.parallel && out.len() > size {
+            use rayon::prelude::*;
+            return out
+                .par_chunks_mut(size)
+                .enumerate()
+                .find_map_first(|(k, chunk)| work(k * size, chunk).err())
+                .map_or(Ok(()), Err);
+        }
+        let _ = size;
+        work(0, out)
+    }
+
+    /// Split two equally sized buffers along the same boundaries.
+    pub fn for_each_pair<T: Send, U: Send>(
+        &self,
+        a: &mut [T],
+        b: &mut [U],
+        sites: std::num::NonZeroUsize,
+        work: impl Fn(usize, &mut [T], &mut [U]) -> Result<()> + Sync,
+    ) -> Result<()> {
+        if a.len() != b.len() {
+            return Err(Error::ShapeMismatch);
+        }
+        let size = sites.get();
+        #[cfg(feature = "parallel")]
+        if self.parallel && a.len() > size {
+            use rayon::prelude::*;
+            return a
+                .par_chunks_mut(size)
+                .zip(b.par_chunks_mut(size))
+                .enumerate()
+                .find_map_first(|(k, (x, y))| work(k * size, x, y).err())
+                .map_or(Ok(()), Err);
+        }
+        let _ = size;
+        work(0, a, b)
+    }
+}
+
 /// Scoped write authority for a single field. These handles cannot outlive the declaration.
 pub struct State<'a, T: Element> {
     field: Field<T>,
@@ -198,25 +258,58 @@ impl<T: Element> State<'_, T> {
         + Sync
         + 'static,
     ) -> Result<()> {
+        self.overwrite_pair_with(other, name, reads, move |old, inputs, (a, b), _| {
+            a.fill(T::default());
+            b.fill(U::default());
+            kernel(old, inputs, (a, b))
+        })
+    }
+
+    /// Write both private outputs in full. Their entry contents are unspecified.
+    /// The kernel may partition independent writes into successive passes.
+    /// On error the executor discards both candidates, including finished regions.
+    pub fn overwrite_pair_with<U: Element, R: ReadSet>(
+        &mut self,
+        other: &mut State<'_, U>,
+        name: &'static str,
+        reads: R,
+        kernel: impl for<'a> Fn(
+            (&[T], &[U]),
+            R::Slices<'a>,
+            (&mut [T], &mut [U]),
+            &Partitions,
+        ) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
         if !std::ptr::eq(self.draft, other.draft) {
             return Err(Error::DifferentTransitions);
         }
         let mut inputs = vec![self.field.desc.clone(), other.field.desc.clone()];
         inputs.extend(reads.dependencies().0);
-        let invoke =
-            move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool, _: u8| {
-                let [first, second] = outputs else {
-                    unreachable!("two prepared outputs")
-                };
-                kernel(
-                    (slice(&buffers[slots[0]]), slice(&buffers[slots[1]])),
-                    R::decode(Frame {
-                        buffers,
-                        slots: &slots[2..],
-                    }),
-                    (output(first), output(second)),
-                )
+        let invoke = move |buffers: &[Buffer],
+                           slots: &[usize],
+                           outputs: &mut [Buffer],
+                           _parallel: bool,
+                           _: u8| {
+            let [first, second] = outputs else {
+                unreachable!("two prepared outputs")
             };
+            kernel(
+                (slice(&buffers[slots[0]]), slice(&buffers[slots[1]])),
+                R::decode(Frame {
+                    buffers,
+                    slots: &slots[2..],
+                }),
+                (workspace(first), workspace(second)),
+                &Partitions {
+                    #[cfg(feature = "parallel")]
+                    parallel: _parallel,
+                    _local: std::marker::PhantomData,
+                },
+            )
+        };
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 2,

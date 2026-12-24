@@ -1,0 +1,58 @@
+//! Joined writes, deterministic failure and atomic publication across grant sizes.
+use staged_compute::*;
+
+fn run(ctx: ExecutionContext) -> Result<()> {
+    let mut x = Field::<u64>::new([11])?;
+    let mut y = Field::<u32>::new([11])?;
+    let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+        a.overwrite_pair_with(&mut b, "passes", (), |(x, y), (), (a, b), pool| {
+            let n = 4.try_into().unwrap();
+            assert_eq!(
+                pool.for_each_pair(a, &mut b[..10], n, |_, _, _| unreachable!()),
+                Err(Error::ShapeMismatch)
+            );
+            pool.for_each_pair(a, b, n, |start, a, b| {
+                for (i, (p, q)) in a.iter_mut().zip(b).enumerate() {
+                    *p = x[start + i] + u64::try_from(start + i).unwrap();
+                    *q = y[start + i] + 1;
+                }
+                Ok(())
+            })?;
+            pool.for_each(b, n, |start, b| {
+                for (j, v) in b.iter_mut().enumerate() {
+                    let i = start + j;
+                    *v += u32::try_from(a[(i + 1) % 11]).unwrap();
+                    if a[1] == 2 && i == 6 {
+                        return Err(Error::Kernel("first"));
+                    }
+                    if a[1] == 2 && i == 9 {
+                        return Err(Error::Kernel("later"));
+                    }
+                }
+                Ok(())
+            })
+        })
+    })?;
+    let plan = Program::declare().transition(step).prepare(&ctx)?;
+    let mut data = Inputs::new();
+    data.bind(&x, [0; 11])?;
+    data.bind(&y, [0; 11])?;
+    let mut run = plan.instantiate(data)?;
+    for _ in 0..2 {
+        assert!(
+            matches!(run.execute_steps(2),Err(Error::Execution{completed_steps:1,cause,..}) if *cause==Error::Kernel("first"))
+        );
+        assert_eq!(run.observe(&x)?, (0..11).collect::<Vec<_>>());
+        assert_eq!(run.observe(&y)?, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1]);
+    }
+    Ok(())
+}
+#[test]
+fn serial_passes() -> Result<()> {
+    run(ExecutionContext::declare())
+}
+#[test]
+#[cfg(feature = "parallel")]
+fn parallel_passes() -> Result<()> {
+    run(ExecutionContext::declare().cpu_workers(3.try_into().unwrap())?)
+}
