@@ -129,6 +129,8 @@ assert_eq!(run.observe(&x)?, [5, 7]);
 
 The example charges eight bytes each for the field, output and workspace. For two targets use `overwrite_pair_with_workspace`. Its last two arguments are the partition interface and the mutable workspace. Write both outputs completely. A single-target `update_with_workspace` receives a default-filled output.
 
+Use `first.zip(second)?` to combine independently declared workspaces for one operation. This checks the sum before either factory runs. The kernel receives the pair by mutable reference. An initializer failure drops any earlier value from that pair.
+
 **Admission** · Sum the declared budgets of all host operations because their allocations coexist throughout the run. Inspect them with `Instruction::host_workspace_bytes()`. Check the sum with fields, live output storage and retained results before selecting the provider. A resident plan skips those host factories and charges its own declared storage. If a host factory fails, initialization drops already created workspaces and returns the error. The plan stays reusable.
 
 **Ownership** · Compute cannot inspect the contents or allocation behavior of an opaque Rust value. As for device blocks, the operation owner must include all numerical storage and enforce any capacity limits. Use checked size arithmetic, reserve buffers at setup and reject requests beyond the declared bounds before growing storage. This path accepts a fixed budget. It does not provide a variable storage pool.

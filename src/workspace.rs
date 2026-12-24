@@ -1,7 +1,7 @@
 //! Host scratch belongs to one instruction in one run. Initializers are
 //! shareable plan metadata. A bound call owns the actual typed value.
 
-use crate::{Result, field::Buffer};
+use crate::{Error, Result, field::Buffer};
 use std::sync::Arc;
 
 /// A fixed logical storage budget and fallible initializer for one host operation.
@@ -27,6 +27,18 @@ impl<W: Send + 'static> Workspace<W> {
             bytes,
             create: Box::new(create),
         }
+    }
+    /// Compose independently sized scratch for one host operation. The
+    /// budgets add because the two values live together. Neither factory
+    /// runs until instantiation. Failure drops any already created value.
+    pub fn zip<U: Send + 'static>(self, other: Workspace<U>) -> Result<Workspace<(W, U)>> {
+        let bytes = self
+            .bytes
+            .checked_add(other.bytes)
+            .ok_or(Error::SizeOverflow)?;
+        Ok(Workspace::new(bytes, move || {
+            Ok(((self.create)()?, (other.create)()?))
+        }))
     }
 }
 

@@ -258,3 +258,51 @@ fn host_cost_and_initializer_are_exclusive_to_host_placement() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn composed_scratch_is_admitted_together_and_initializes_only_on_use() -> Result<()> {
+    let never = || -> Result<()> { panic!("factory ran before admission") };
+    assert!(matches!(
+        Workspace::new(usize::MAX, never).zip(Workspace::new(1, never)),
+        Err(Error::SizeOverflow)
+    ));
+    let token = Arc::new(());
+    let held = token.clone();
+    let first = Workspace::new(8, move || Ok((held.clone(), [0_u32; 2])));
+    let calls = AtomicUsize::new(0);
+    let second = Workspace::new(4, move || {
+        if calls.fetch_add(1, SeqCst) == 0 {
+            Err(Error::AllocationFailed)
+        } else {
+            Ok(0_u32)
+        }
+    });
+    let mut x = Field::<u32>::new([2])?;
+    let work = first.zip(second)?;
+    let step = Transition::ordered(&mut x, |mut x| {
+        x.update_with_workspace("composed", (), work, |old, (), out, ((_, tmp), sum)| {
+            tmp.copy_from_slice(old);
+            *sum = tmp.iter().sum();
+            out.fill(*sum);
+            Ok(())
+        })
+    })?;
+    let program = Program::declare().transition(step);
+    assert!(matches!(
+        program.prepare(&ExecutionContext::declare().memory_limit(27)),
+        Err(Error::MemoryLimit { required: 28, .. })
+    ));
+    let plan = program.prepare(&ExecutionContext::declare().memory_limit(28))?;
+    assert_eq!(plan.instructions()[0].host_workspace_bytes(), 12);
+    let mut inputs = Inputs::new();
+    inputs.bind(&x, [1, 2])?;
+    assert!(matches!(
+        plan.instantiate(&inputs),
+        Err(Error::AllocationFailed)
+    ));
+    assert_eq!(Arc::strong_count(&token), 2);
+    let mut run = plan.instantiate(inputs)?;
+    run.execute_steps(2)?;
+    assert_eq!(run.observe(&x)?, [6, 6]);
+    Ok(())
+}
