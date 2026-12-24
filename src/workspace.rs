@@ -1,12 +1,29 @@
 //! Host scratch belongs to one instruction in one run. Initializers are
 //! shareable plan metadata. A bound call owns the actual typed value.
 
-use crate::{Error, Result, ScratchPool, field::Buffer, scratch::SharedCache};
+use crate::{
+    Error, FixedTable, Result, ScratchPool,
+    field::Buffer,
+    fixed::{Setup, Spec, Storage},
+};
 use std::sync::Arc;
 
-/// Only managed table factories can join the run's shared cache. Opaque
-/// initializers always own their full reservation, even in a composition.
-type Factory<W> = dyn Fn(Option<&SharedCache>) -> Result<W> + Send + Sync;
+/// Factories consume the slot assignments at instantiation, never at declaration.
+type Factory<W> = dyn Fn(&mut Setup<'_>) -> Result<W> + Send + Sync;
+type Exchange<W> = dyn Fn(&mut W, &mut [Storage]) + Send + Sync;
+
+/// Return reusable allocations on success, a checked error or unwinding.
+struct Lease<'a, W> {
+    scratch: &'a mut W,
+    tables: &'a mut [Storage],
+    exchange: &'a Exchange<W>,
+}
+
+impl<W> Drop for Lease<'_, W> {
+    fn drop(&mut self) {
+        (self.exchange)(self.scratch, self.tables);
+    }
+}
 
 /// A fixed logical storage budget and fallible initializer for one host operation.
 ///
@@ -21,7 +38,22 @@ type Factory<W> = dyn Fn(Option<&SharedCache>) -> Result<W> + Send + Sync;
 pub struct Workspace<W> {
     bytes: usize,
     pooled: usize,
+    fixed: Vec<Spec>,
+    exchange: Option<Arc<Exchange<W>>>,
     create: Box<Factory<W>>,
+}
+
+impl<T: Copy + Send + 'static> Workspace<FixedTable<T>> {
+    /// A typed table remains visible to the planner inside zipped workspaces.
+    pub(crate) fn fixed(spec: Spec) -> Self {
+        Self {
+            bytes: spec.bytes,
+            pooled: 0,
+            fixed: vec![spec],
+            exchange: Some(Arc::new(FixedTable::exchange)),
+            create: Box::new(move |setup| FixedTable::bind(spec.entries, setup)),
+        }
+    }
 }
 
 impl Workspace<ScratchPool> {
@@ -30,7 +62,9 @@ impl Workspace<ScratchPool> {
         Self {
             bytes,
             pooled: bytes,
-            create: Box::new(move |cache| Ok(ScratchPool::new(bytes, cache))),
+            fixed: Vec::new(),
+            exchange: None,
+            create: Box::new(move |setup| Ok(ScratchPool::new(bytes, setup.cache))),
         }
     }
 }
@@ -42,6 +76,8 @@ impl<W: Send + 'static> Workspace<W> {
         Self {
             bytes,
             pooled: 0,
+            fixed: Vec::new(),
+            exchange: None,
             create: Box::new(move |_| create()),
         }
     }
@@ -53,18 +89,34 @@ impl<W: Send + 'static> Workspace<W> {
             .bytes
             .checked_add(other.bytes)
             .ok_or(Error::SizeOverflow)?;
+        let mut fixed = self.fixed;
+        fixed.extend(other.fixed);
+        let exchange: Option<Arc<Exchange<(W, U)>>> = match (self.exchange, other.exchange) {
+            (None, None) => None,
+            (a, b) => Some(Arc::new(move |(left, right), tables| {
+                if let Some(exchange) = &a {
+                    exchange(left, tables);
+                }
+                if let Some(exchange) = &b {
+                    exchange(right, tables);
+                }
+            })),
+        };
         Ok(Workspace {
             bytes,
             // Each pooled portion is bounded by its checked total.
             pooled: self.pooled + other.pooled,
-            create: Box::new(move |cache| Ok(((self.create)(cache)?, (other.create)(cache)?))),
+            fixed,
+            exchange,
+            create: Box::new(move |setup| Ok(((self.create)(setup)?, (other.create)(setup)?))),
         })
     }
 }
 
 type Shared = dyn Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8) -> Result<()> + Send + Sync;
-pub(crate) type Local =
-    Box<dyn FnMut(&[Buffer], &[usize], &mut [Buffer], bool, u8) -> Result<()> + Send>;
+pub(crate) type Local = Box<
+    dyn FnMut(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut [Storage]) -> Result<()> + Send,
+>;
 
 /// Only workspace users need a run-local closure. The existing path shares
 /// the kernel across runs without allocating or erasing a dummy workspace.
@@ -74,6 +126,7 @@ pub(crate) enum Kernel {
     Local {
         bytes: usize,
         pooled: usize,
+        fixed: Arc<[Spec]>,
         create: Arc<Factory<Local>>,
     },
 }
@@ -118,10 +171,24 @@ impl<W: Send + 'static> Bind for Workspace<W> {
         Kernel::Local {
             bytes: self.bytes,
             pooled: self.pooled,
-            create: Arc::new(move |cache| {
-                let mut scratch = (self.create)(cache)?;
+            fixed: self.fixed.into(),
+            create: Arc::new(move |setup| {
+                let mut scratch = (self.create)(setup)?;
                 let call = call.clone();
-                Ok(Box::new(move |inputs, slots, outputs, pool, steps| {
+                if let Some(exchange) = self.exchange.clone() {
+                    return Ok(Box::new(
+                        move |inputs, slots, outputs, pool, steps, tables| {
+                            exchange(&mut scratch, tables);
+                            let lease = Lease {
+                                scratch: &mut scratch,
+                                tables,
+                                exchange: &*exchange,
+                            };
+                            call(inputs, slots, outputs, pool, steps, lease.scratch)
+                        },
+                    ));
+                }
+                Ok(Box::new(move |inputs, slots, outputs, pool, steps, _| {
                     call(inputs, slots, outputs, pool, steps, &mut scratch)
                 }))
             }),

@@ -38,6 +38,7 @@ mod calibration;
 mod device;
 mod error;
 mod field;
+mod fixed;
 mod observe;
 mod plan;
 mod portable;
@@ -64,6 +65,7 @@ pub use device::{
 };
 pub use error::{Error, Result};
 pub use field::{Element, Field, Inputs, Source};
+pub use fixed::FixedTable;
 pub use observe::{Measurement, Observable};
 pub use plan::{Instruction, Plan, Program};
 pub use portable::{CheckpointSchema, MigrationSampling, MigrationSchema, VerifiedMigration};

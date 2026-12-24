@@ -141,11 +141,19 @@ The example charges eight bytes each for the field, output and workspace. For tw
 
 Use `first.zip(second)?` to combine independently declared workspaces for one operation. This checks the sum before either factory runs. The kernel receives the pair by mutable reference. An initializer failure drops any earlier value from that pair.
 
-**Admission** · Inspect the local budget with `Instruction::host_workspace_bytes()`. Every opaque `Workspace::new` value lives for the entire run. Charge all such values, fields, live output storage and retained results in full. Add the [managed pool budget](#sharing-host-tables-under-memory-pressure) before selecting a provider. Use `Plan::storage_bytes()` for the resulting reservation. A resident plan skips those host factories and charges its own declared storage. If a host factory fails, initialization drops already created workspaces and returns the error. The plan stays reusable.
+**Admission** · Inspect the local budget with `Instruction::host_workspace_bytes()`. Every opaque `Workspace::new` value lives for the entire run. Charge all such values, fields, live output storage and retained results in full. Add the [managed table budget](#sharing-host-tables-under-memory-pressure) before selecting a provider. Use `Plan::storage_bytes()` for the resulting reservation. A resident plan skips those host factories and charges its own declared storage. If a host factory fails, initialization drops already created workspaces and returns the error. The plan stays reusable.
 
 **Ownership** · Compute cannot inspect the contents or allocation behavior of an opaque Rust value. As for device blocks, the operation owner must include all numerical storage and enforce any capacity limits. Use checked size arithmetic, reserve buffers at setup and reject requests beyond the declared bounds before growing storage. Use a [bounded pool](#variable-host-tables) for variable occupancy within that budget.
 
 **Recovery** · Initialize scratch before reading it on every call. Never rely on old contents after a successful step, failure or restore. A retry can see partially written scratch. An in-place restore retains the allocation. A checkpoint contains no workspace data. Creating a new run from a checkpoint invokes the factories again. Use fields for information that affects future results. The [workspace checks](../tests/workspace.rs) cover admission, factory failures, independent runs, restart, host retries and resident placement.
+
+### Fixed host tables
+
+Use `FixedTable::<T>::workspace(entries)?` when the maximum row count is known at declaration. Pass it directly to a workspace operation or combine it with other declarations using `zip`. The [Rust example](../src/fixed.rs) reverses a field using two rows. A row needs `Copy + Send + 'static` and can be a model-specific record without a default value.
+
+Declaration checks the array layout. Each host run allocates the admitted buffers at instantiation, including a new run from a checkpoint. Each call starts empty, including on retry. Append with `push(value)?` or initialize the unused tail with `fill_remaining(value)`. Borrow the occupied slice through `&rows` or `&mut rows`. A push at `capacity()` returns `LengthMismatch`. The table never allocates during execution.
+
+Under memory pressure, sequential operations can use the same buffer only for the same Rust row type and capacity. The run exchanges buffer handles without copying rows. Tables zipped into one operation always have distinct storage for their live rows. The [fixed table checks](../tests/fixed_tables.rs) compare addresses, exercise failed calls and restore, and verify placement and combined budgets.
 
 ### Variable host tables
 
@@ -186,15 +194,18 @@ The [host checks](../tests/scratch.rs) inspect pool counters, concurrent types, 
 
 ### Sharing host tables under memory pressure
 
-Each `ScratchPool::workspace(bytes)` keeps its local limit. Preparation prefers a private cache per pool. When the total exceeds an explicit memory limit, compute tries a shared cache for the run. This changes neither the declaration nor the order of operations. Host instructions finish in sequence, including any work on parallel partitions. Only idle buffers can pass from one operation to another.
+Preparation keeps all tables private when they fit. If an explicit limit is tighter, compute first shares matching fixed tables, then shares variable caches only if needed. This keeps variable caches warm whenever fixed sharing suffices. Each `ScratchPool::workspace(bytes)` retains its local limit. Host instructions finish in sequence, including all parallel partitions. Runs never share storage.
 
-Let $F$ be the storage that must coexist, including every opaque workspace. Let $P_i$ be the sum of managed pool reservations within instruction $i$, including nested `zip` combinations. Pools used in one instruction may all be live at once. For a limit $L$ the planner applies these rules before comparing placement costs.
+Let $F$ cover fields, private outputs, retained values and every opaque workspace. Let $D$ be the sum of all fixed table declarations. For each fixed layout, multiply its byte size by the maximum number of simultaneous occurrences in any instruction. Their sum $S$ is the shared fixed cost. Let $P_i$ be the sum of variable pool limits in instruction $i$, including nested `zip` combinations. With no pools, both the sum and peak are zero.
+
+Apply the first matching rule for a limit $L$ before comparing provider costs.
 
 | Grant | Host plan |
 | --- | --- |
-| $L \ge F + \sum_i P_i$ or no limit | Private caches. Reserve $F + \sum_i P_i$. |
-| $F + \max_i P_i \le L < F + \sum_i P_i$ | One shared cache with $L-F$ bytes. Spare capacity can retain several layouts. |
-| $L < F + \max_i P_i$ | Host unavailable. Report the minimum when a host plan is required. |
+| No limit or $L \ge F + D + \sum_i P_i$ | Private tables and caches. Reserve $F + D + \sum_i P_i$. |
+| $L \ge F + S + \sum_i P_i$ | Share fixed tables and keep private caches. Reserve $F + S + \sum_i P_i$. |
+| $L \ge F + S + \max_i P_i$ | Share fixed tables and use a shared cache of $L-F-S$ bytes. Reserve $L$. |
+| Smaller grant | Host unavailable. Report the minimum $F + S + \max_i P_i$ when a host plan is required. |
 
 For example, two sequential operations using 64 MiB of managed tables each can share 64 MiB beyond $F$. Two such pools zipped into one operation require the full 128 MiB. Two opaque 64 MiB values also need 128 MiB because both initializers run once and the values coexist. Neither type identity nor matching byte counts allow compute to discard an opaque value.
 

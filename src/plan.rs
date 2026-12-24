@@ -131,6 +131,8 @@ impl Program {
         }
         data.lower(&self.groups)?;
         data.assign_workspaces()?;
+        // Compute admission once. A host-only overflow can still admit a resident block.
+        data.host = data.host_budget(context.limit);
         // A candidate owns the whole ordered schedule. Admit every retained
         // measurement, resolve one placement and charge the block exactly once.
         let composed = if self.candidate.is_none() && context.gpu.is_some() {
@@ -176,10 +178,10 @@ impl Program {
                 )?;
             }
         }
-        if data.factory.is_none() {
-            let host = data.host_budget(context.limit).ok_or(Error::SizeOverflow)?;
-            data.bytes = host.bytes;
-            data.shared_scratch = host.shared_scratch;
+        if data.factory.is_some() {
+            data.host = None;
+        } else {
+            data.bytes = data.host.as_ref().ok_or(Error::SizeOverflow)?.bytes;
             if let Some(limit) = context.limit
                 && data.bytes > limit
             {
@@ -278,8 +280,8 @@ pub(crate) struct Prepared {
     pub(crate) bytes: usize,
     /// Peak private host output storage after buffer reuse.
     private_bytes: usize,
-    /// Bound on the cache shared by sequential host instructions, when needed.
-    pub(crate) shared_scratch: Option<usize>,
+    /// Prepared scratch layout for the host path only.
+    pub(crate) host: Option<HostBudget>,
     /// Ordered transfers of expired private buffers into later logical slots.
     pub(crate) moves: Vec<(usize, usize)>,
     pub(crate) factory: Option<Arc<crate::provider::Factory>>,
@@ -294,40 +296,84 @@ pub(crate) struct Prepared {
 /// infeasible limit reports the smallest legal footprint for diagnostics.
 pub(crate) struct HostBudget {
     pub(crate) bytes: usize,
-    shared_scratch: Option<usize>,
+    pub(crate) shared_scratch: Option<usize>,
+    /// Empty for private tables. Otherwise one slot per fixed declaration.
+    pub(crate) slots: Vec<usize>,
 }
 
 impl Prepared {
-    /// Preserve independent caches when they fit. Dispatch is sequential
-    /// even with parallel partitions inside a kernel. Thus the largest sum
-    /// of zipped pools bounds all simultaneous leases. Opaque values coexist
-    /// throughout the run and must always be charged in full.
-    pub(crate) fn host_budget(&self, limit: Option<usize>) -> Option<HostBudget> {
-        let mut fixed = self.bytes.checked_add(self.private_bytes)?;
-        let mut separate = Some(0_usize);
-        let mut peak = 0;
-        for op in &self.instructions {
-            if let Kernel::Local { bytes, pooled, .. } = &op.invoke {
-                fixed = fixed.checked_add(bytes - pooled)?;
-                separate = separate.and_then(|n| n.checked_add(*pooled));
-                peak = peak.max(*pooled);
-            }
-        }
-        let total = separate.and_then(|n| fixed.checked_add(n));
-        if let Some(limit) = limit
-            && total.is_none_or(|bytes| bytes > limit)
+    /// Try private workspaces first. Under pressure share compatible fixed
+    /// tables before shrinking variable caches, which can cause allocation churn.
+    fn host_budget(&self, limit: Option<usize>) -> Option<HostBudget> {
+        let base = self.bytes.checked_add(self.private_bytes)?;
+        let private = self.instructions.iter().try_fold(base, |bytes, op| {
+            bytes.checked_add(op.host_workspace_bytes())
+        });
+        if let Some(bytes) = private
+            && limit.is_none_or(|limit| bytes <= limit)
         {
-            // Use all remaining room to cache incompatible layouts. Avoid
-            // an overflowing sum of disjoint reservations masking a legal plan.
-            let minimum = fixed.checked_add(peak)?;
             return Some(HostBudget {
-                bytes: minimum.max(limit),
-                shared_scratch: limit.checked_sub(fixed),
+                bytes,
+                shared_scratch: None,
+                slots: Vec::new(),
             });
         }
+        let limit = limit?;
+        let mut fixed = base;
+        let mut separate = Some(0_usize);
+        let mut peak = 0;
+        let mut slots = Vec::new();
+        let mut assigned = HashMap::new();
+        let mut next = 0;
+        for (index, op) in self.instructions.iter().enumerate() {
+            let Kernel::Local {
+                bytes,
+                pooled,
+                fixed: tables,
+                ..
+            } = &op.invoke
+            else {
+                continue;
+            };
+            let mut opaque = bytes - pooled;
+            for &spec in tables.iter() {
+                opaque -= spec.bytes;
+                // The nth simultaneous occurrence of a layout needs its own
+                // slot. Its next instruction can reuse that slot only after
+                // all partitions of this instruction have joined.
+                let (last, used, group) = assigned.entry(spec).or_insert((index, 0, Vec::new()));
+                if *last != index {
+                    *last = index;
+                    *used = 0;
+                }
+                if *used == group.len() {
+                    fixed = fixed.checked_add(spec.bytes)?;
+                    group.push(next);
+                    next += 1;
+                }
+                slots.push(group[*used]);
+                *used += 1;
+            }
+            fixed = fixed.checked_add(opaque)?;
+            separate = separate.and_then(|n| n.checked_add(*pooled));
+            peak = peak.max(*pooled);
+        }
+        if let Some(bytes) = separate.and_then(|n| fixed.checked_add(n))
+            && bytes <= limit
+        {
+            return Some(HostBudget {
+                bytes,
+                shared_scratch: None,
+                slots,
+            });
+        }
+        // The largest sum of zipped pool limits bounds simultaneous leases.
+        // Use any extra capacity to keep different idle layouts available.
+        let minimum = fixed.checked_add(peak)?;
         Some(HostBudget {
-            bytes: total?,
-            shared_scratch: None,
+            bytes: minimum.max(limit),
+            shared_scratch: limit.checked_sub(fixed),
+            slots,
         })
     }
 

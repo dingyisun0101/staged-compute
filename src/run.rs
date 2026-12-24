@@ -65,19 +65,26 @@ impl Plan {
     ) -> Result<Run> {
         let p = &self.inner;
         let mut local = Vec::new();
-        if p.factory.is_none() {
-            let cache = p.shared_scratch.map(crate::scratch::SharedCache::new);
+        let mut tables = Vec::new();
+        if let Some(host) = &p.host {
+            let cache = host.shared_scratch.map(crate::scratch::SharedCache::new);
+            let mut setup = crate::fixed::Setup {
+                cache: cache.as_ref(),
+                slots: host.slots.iter(),
+                tables: &mut tables,
+            };
             let mut moves = p.moves.iter().peekable();
             for op in &p.instructions {
                 if let Kernel::Local { create, .. } = &op.invoke {
                     local.try_reserve(1).map_err(|_| Error::AllocationFailed)?;
-                    local.push(create(cache.as_ref())?);
+                    local.push(create(&mut setup)?);
                 }
                 for &target in op.targets() {
                     let reused = moves.next_if(|&&(_, slot)| slot == buffers.len()).is_some();
                     buffers.push(p.fields[target].workspace(reused)?);
                 }
             }
+            debug_assert_eq!(setup.slots.len(), 0);
         }
         let resident = p
             .factory
@@ -110,6 +117,7 @@ impl Plan {
             completed,
             resident,
             local,
+            tables,
             invalid: false,
         })
     }
@@ -121,6 +129,8 @@ pub struct Run {
     pub(crate) resident: Option<Box<dyn crate::provider::Resident>>,
     // In instruction order, skipping stateless kernels. Not checkpoint state.
     local: Vec<Local>,
+    /// Preallocated typed buffers used by sequential host instructions.
+    tables: Vec<crate::fixed::Storage>,
     invalid: bool,
     pub(crate) buffers: Vec<Buffer>,
     pub(crate) initial: Vec<Snapshot>,
@@ -162,6 +172,7 @@ impl Run {
             return Ok(());
         }
         let local = &mut self.local;
+        let tables = &mut self.tables;
         let buffers = &mut self.buffers;
         let completed = &mut self.completed;
         let mut execute = |parallel| {
@@ -184,7 +195,7 @@ impl Run {
                         Kernel::Shared(call) => call(inputs, &op.reads, outputs, parallel, steps),
                         Kernel::Local { .. } => {
                             let call = calls.next().expect("bound host workspace");
-                            call(inputs, &op.reads, outputs, parallel, steps)
+                            call(inputs, &op.reads, outputs, parallel, steps, tables)
                         }
                     };
                     if let Err(cause) = result {
