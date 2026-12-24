@@ -9,7 +9,7 @@ use crate::{
     read::slice,
     transition::Update,
 };
-use std::{collections::HashMap, marker::PhantomData, sync::Arc};
+use std::{any::Any, collections::HashMap, marker::PhantomData, sync::Arc};
 
 /// One run's resident storage. Advance all logical updates synchronously.
 /// Failure invalidates the block until a successful checkpoint restoration.
@@ -62,7 +62,14 @@ impl<'a> DeviceInputs<'a> {
 }
 
 type Readback<B> = Arc<dyn Fn(&B) -> Result<Buffer> + Send + Sync>;
-type Reduction<B> = Arc<dyn Fn(&B) -> Result<Snapshot> + Send + Sync>;
+type Reduction<B> = Arc<dyn Fn(&B, ReductionTarget<'_>) -> Result<()> + Send + Sync>;
+
+/// Initial values belong to the run and its checkpoints. A live result only
+/// needs the caller's typed slot for the duration of this synchronous read.
+pub(crate) enum ReductionTarget<'a> {
+    Initial(&'a mut Vec<Snapshot>),
+    Live(&'a mut dyn Any),
+}
 
 /// Declare all dependencies of a resident block, in any order. Readback
 /// functions run only for a requested observation or checkpoint.
@@ -176,8 +183,18 @@ impl<B: DeviceBlock> DeviceBindings<B> {
             .map(|d| d.id.clone())
             .collect();
         self.contracts.push((key.id.clone(), inputs));
-        self.reductions
-            .push(Arc::new(move |b| Ok(Arc::new(evaluate(b)?))));
+        self.reductions.push(Arc::new(move |block, target| {
+            match target {
+                ReductionTarget::Initial(values) => values.push(Arc::new(evaluate(block)?)),
+                ReductionTarget::Live(slot) => {
+                    let slot = slot
+                        .downcast_mut::<Option<T>>()
+                        .ok_or(Error::IncompatibleProvider)?;
+                    *slot = Some(evaluate(block)?);
+                }
+            }
+            Ok(())
+        }));
         Ok(())
     }
 
@@ -255,7 +272,7 @@ impl<B: DeviceBlock> DeviceBindings<B> {
 pub(crate) trait Resident {
     fn advance(&mut self, n: u64) -> Result<()>;
     fn read(&self, slot: usize) -> Result<Option<Buffer>>;
-    fn reduce(&self, index: usize) -> Result<Snapshot>;
+    fn reduce(&self, index: usize, target: ReductionTarget<'_>) -> Result<()>;
 }
 struct Bound<B> {
     block: B,
@@ -272,8 +289,8 @@ impl<B: DeviceBlock> Resident for Bound<B> {
             .map(|read| read(&self.block))
             .transpose()
     }
-    fn reduce(&self, index: usize) -> Result<Snapshot> {
-        self.reductions[index](&self.block)
+    fn reduce(&self, index: usize, target: ReductionTarget<'_>) -> Result<()> {
+        self.reductions[index](&self.block, target)
     }
 }
 

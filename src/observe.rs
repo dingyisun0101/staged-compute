@@ -1,6 +1,7 @@
 use crate::{
     Element, Error, Field, ReadSet, Result, Run,
     field::{Descriptor, Id},
+    provider::ReductionTarget,
     read::{Frame, slice},
 };
 use std::{any::Any, sync::Arc};
@@ -193,11 +194,9 @@ impl<R: Clone + Send + Sync + 'static> Observable for Measurement<R> {
             let index = prepared
                 .and_then(|r| r.reduction)
                 .ok_or(Error::NotRetained)?;
-            return block
-                .reduce(index)?
-                .downcast_ref::<R>()
-                .cloned()
-                .ok_or(Error::IncompatibleProvider);
+            let mut value = None::<R>;
+            block.reduce(index, ReductionTarget::Live(&mut value))?;
+            return value.ok_or(Error::IncompatibleProvider);
         }
         // A new live observation may be bound at the boundary if all inputs survived.
         let late;

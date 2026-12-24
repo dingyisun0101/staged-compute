@@ -2,6 +2,7 @@ use crate::{
     Error, Inputs, Observable, Plan, Result,
     field::Buffer,
     observe::Snapshot,
+    provider::ReductionTarget,
     read::Frame,
     workspace::{Kernel, Local},
 };
@@ -100,7 +101,7 @@ impl Plan {
                     let index = p.retained[id]
                         .reduction
                         .ok_or(Error::IncompatibleProvider)?;
-                    initial.push(block.reduce(index)?);
+                    block.reduce(index, ReductionTarget::Initial(&mut initial))?;
                     continue;
                 }
                 initial.push(init(Frame {

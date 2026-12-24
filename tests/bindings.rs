@@ -143,6 +143,59 @@ fn resolve_once_and_rebuild_from_authoritative_fields() -> Result<()> {
     Ok(())
 }
 
+/// A valid live result can itself be None. A failed observation must not
+/// publish a stale value or change the initial snapshot on resumption.
+#[test]
+fn resident_results_distinguish_absence_and_failure() -> Result<()> {
+    struct Clock(u64);
+    impl DeviceBlock for Clock {
+        fn advance(&mut self, count: u64) -> Result<()> {
+            self.0 += count;
+            Ok(())
+        }
+    }
+    fn sample(tick: u64) -> Result<Option<u64>> {
+        match tick {
+            0 => Ok(None),
+            2 => Err(Error::Kernel("observation failed")),
+            _ => Ok(Some(tick)),
+        }
+    }
+    let mut tick = Field::<u64>::new([])?;
+    let key = ReductionKey::default();
+    let live = Measurement::new("sample", &tick, |t| sample(t[0])).with_device_reduction(&key);
+    let start = live.at_initialization();
+    let mut fields = DeviceBindings::<Clock>::new("clock", 1, 8);
+    let t = fields.state(&tick, [], |b| Ok(vec![b.0]))?;
+    fields.reduction(&key, &tick, |b| sample(b.0))?;
+    let step = increment(&mut tick, Required(Gpu))?.with_device_block(
+        fields,
+        || Ok(()),
+        move |_, data| Ok(Clock(data.get(&t)?[0])),
+    )?;
+    let plan = Program::declare()
+        .transition(step)
+        .retain(&start)
+        .retain(&live)
+        .prepare(&context())?;
+    let mut input = Inputs::new();
+    input.bind_shaped(&tick, [], [0])?;
+    let mut run = plan.instantiate(input)?;
+    assert_eq!(run.observe(&live)?, None);
+    run.execute()?;
+    assert_eq!(run.observe(&live)?, Some(1));
+    run.execute()?;
+    let mut resumed = run.checkpoint()?.into_run()?;
+    assert_eq!(
+        resumed.observe(&live),
+        Err(Error::Kernel("observation failed"))
+    );
+    assert_eq!(resumed.observe(&start)?, None);
+    resumed.execute()?;
+    assert_eq!(resumed.observe(&live)?, Some(3));
+    Ok(())
+}
+
 struct Empty;
 impl DeviceBlock for Empty {
     fn advance(&mut self, _: u64) -> Result<()> {

@@ -84,6 +84,8 @@ Declare each field once in `DeviceBindings<B>`. Use `input` for immutable values
 
 A selected provider prepares code once. At instantiation and restore, `DeviceInputs::get` accepts only typed keys from that declaration. The provider owns its storage and may retain scalar parameters directly. Each batch makes one `DeviceBlock::advance` call. Observations and checkpoints explicitly request readback and check its length. Immutable inputs keep their original host bindings. The [mixed-field tests](../tests/bindings.rs) exercise distinct integer and real values, reordered fields, multiple reductions, two transitions and repeated writes.
 
+For a retained live scalar, compute supplies a typed result slot for the duration of the read. A successful read needs no heap allocation by compute. The provider controls its own work and transfers. A failed observation returns its error without publishing a value. An initial reduction produces an owned snapshot once at instantiation. Resumption reuses the recorded value. The [binding checks](../tests/bindings.rs) cover a missing optional value, a failed read and a later successful observation.
+
 `grant_gpu(projection)` enables eligible implementations. Compare the projected cost per step for the whole block using item count times each device's rate plus its fixed cost. Supply calibrated rates for the granted resources and amortize recurring observation, synchronization and transfer costs at the intended cadence. CPU wins a tie. Inspect `projected_costs()`, `provider()` and the device of each instruction. The provider prepares code once per plan. Runs own their own buffers. Device allocation errors at instantiation are returned to the caller.
 
 ### Mixed placement
