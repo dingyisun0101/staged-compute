@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P09 cover interactions, evolution, step acceptance, connection identity, shared limits and formation selection. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P10 cover interactions, evolution, step acceptance, connection identity, shared limits, formation selection and stochastic connection changes. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
 
 ## Declaring physical state
 
@@ -145,3 +145,15 @@ The [model declares the rule](https://github.com/dingyisun0101/staged-physics/bl
 [Matching](MATH-DESIGN.md#m09--match-ranked-pairs-under-degree-limits) uses the remaining limits. Neither rule can evict survivors. The execution planner must preserve the objective and tie order. Include both in the model revision for restart. Only accepted formations receive new IDs. Publish them together with retirements, survivors, the updated issue state and motion.
 
 **Check** · Start with BC and one site per particle. Its survival blocks AB and CD. After BC retires, let AB, BC and CD compete with BC ranked first. Priority selects BC with a new ID. Maximum cardinality selects AB and CD. Restart before the competition, reverse proposal order and compare complete checkpoint bytes. Reject an attempt to restore under a different objective.
+
+### P10 · Evaluate deterministic and stochastic connection changes
+
+At each declared boundary the model decides whether each active connection breaks and whether each eligible proposal attempts formation. Either predicate can use deterministic conditions, a [registered indexed trial](https://github.com/dingyisun0101/staged-physics/blob/65874fbf27a84c8839fcf05898e8f6a1e1fc9524/docs/CONNECTIONS.md#formation-and-breakage-at-a-boundary) or both. Evaluate the predicates on the boundary state. Reserve sites for survivors. Only successful attempts enter [P09 selection](#p09--choose-how-new-connections-compete), so an attempt probability alone does not determine the probability of obtaining a site.
+
+For each stochastic check the model supplies a finite dimensionless probability $p$ in $[0,1]$. Test $U < p$ with the registered binary64 uniform. This is a probability per boundary. Any dependence on elapsed time belongs to the law. The model controls the check schedule and eligibility for immediate reformation. Deterministic predicates need no random stream.
+
+The [experiment](IMPLEMENTATION-PLAN.md#randomness-and-replay) registers separate purposes for formation and breakage. Address formation by the logical proposal key and breakage by the ID of the existing lifetime. Use the logical boundary number, component zero and draw zero. Repeated endpoint keys can have distinct trials. In paired cases the corresponding sample is the uniform. Preserve the correspondence of logical events explicitly when case histories diverge.
+
+Checkpoint the next boundary with the accepted changes, ID assignment state and physical fields. Retain the experiment record, case, replicate, eligibility conditions, probability law and key conventions. Retries reuse the original boundary and event coordinates. A successful empty boundary advances the coordinate too. Reject exhaustion before wraparound.
+
+**Check** · Test both extremes of probability and the strict comparison at an independently calculated sample. Resume from two active links with their rows and candidate order reversed. Verify the subsequent IDs and archive bytes against uninterrupted stepping and a batch. Check unchanged archives after partial assignment failure or boundary exhaustion.
