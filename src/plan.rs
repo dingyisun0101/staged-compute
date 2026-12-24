@@ -133,9 +133,15 @@ impl Program {
         data.assign_workspaces()?;
         // A candidate owns the whole ordered schedule. Admit every retained
         // measurement, resolve one placement and charge the block exactly once.
+        let composed = if self.candidate.is_none() && context.gpu.is_some() {
+            crate::schedule::compose(&self.groups)?
+        } else {
+            None
+        };
         let candidate = self
             .candidate
             .as_ref()
+            .or(composed.as_ref())
             .or(match self.groups.as_slice() {
                 [group] => group.candidate.as_ref(),
                 _ => None,

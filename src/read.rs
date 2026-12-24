@@ -88,6 +88,17 @@ reads!(0:A, 1:B, 2:C, 3:D);
 /// An owned read dependency. Cloning a reader preserves identity and never
 /// exposes the field as a mutable transition target.
 pub struct Reader<T: Element>(Field<T>);
+impl<T: Element> Reader<T> {
+    /// A shared reference for typed provider registration. A reader cannot
+    /// be turned back into a writable declaration.
+    pub fn field(&self) -> &Field<T> {
+        &self.0
+    }
+    /// Compare logical identity independently of element count or extents.
+    pub fn same_field(&self, other: &Self) -> bool {
+        self.0.desc.id == other.0.desc.id
+    }
+}
 impl<T: Element> Clone for Reader<T> {
     fn clone(&self) -> Self {
         Self(self.0.read_handle())

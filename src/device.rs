@@ -122,7 +122,7 @@ impl Projection {
 #[derive(Clone, Debug, Default)]
 pub struct ExecutionContext {
     policies: Policies,
-    gpu: Option<Projection>,
+    pub(crate) gpu: Option<Projection>,
     pub(crate) calibration: Option<crate::Calibration>,
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<std::sync::Arc<rayon::ThreadPool>>,

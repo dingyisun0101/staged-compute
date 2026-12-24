@@ -244,3 +244,60 @@ fn every_policy_and_reduction_dependency_must_match() -> Result<()> {
     }
     Ok(())
 }
+
+struct Count(Reader<u64>);
+struct Twice(u64);
+impl DeviceBlock for Twice {
+    fn advance(&mut self, n: u64) -> Result<()> {
+        self.0 += n * 2;
+        Ok(())
+    }
+}
+impl DeviceStage for Count {
+    fn compose(stages: &[&Self], schedule: &mut DeviceSchedule<'_>) -> Result<()> {
+        let [a, b] = stages else { return Ok(()) };
+        if !a.0.same_field(&b.0) {
+            return Ok(());
+        }
+        let mut bindings = DeviceBindings::<Twice>::new("double", 1, 8);
+        let key = bindings.state(a.0.field(), [], |g| Ok(vec![g.0]))?;
+        schedule.offer(
+            bindings,
+            || Ok(()),
+            move |_, data| Ok(Twice(data.get(&key)?[0])),
+        )
+    }
+}
+
+#[test]
+fn compose_only_the_complete_supported_sequence() -> Result<()> {
+    let mut t = Field::<u64>::new([])?;
+    let mut other = Field::<u64>::new([])?;
+    let stage = |field: &mut Field<u64>| {
+        increment(field, Automatic)?.with_device_stage(Count(field.reader()))
+    };
+    let one = Program::declare().transition(stage(&mut t)?);
+    assert_eq!(one.prepare(&context())?.provider(), "host");
+    let both = one.transition(stage(&mut t)?);
+    let plan = both.prepare(&context())?;
+    assert_eq!(plan.provider(), "double");
+    let mut data = Inputs::new();
+    data.bind_shaped(&t, [], [START])?;
+    let mut run = plan.instantiate(data)?;
+    run.execute_steps(3)?;
+    assert_eq!(run.observe(&t)?, [START + 6]);
+    let required = context().select_device(Required(Gpu));
+    let different = Program::declare()
+        .transition(stage(&mut t)?)
+        .transition(stage(&mut other)?);
+    assert!(matches!(
+        different.prepare(&required),
+        Err(Error::DeviceUnavailable { .. })
+    ));
+    let extra = both.transition(increment(&mut t, Automatic)?);
+    assert!(matches!(
+        extra.prepare(&required),
+        Err(Error::DeviceUnavailable { .. })
+    ));
+    Ok(())
+}

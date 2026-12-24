@@ -303,6 +303,7 @@ targets!(0:A, 1:B, 2:C, 3:D);
 /// Transition::ordered(&x, |mut state| state.update("write", |_,_| Ok(()))).unwrap();
 /// ```
 pub struct Transition {
+    pub(crate) stage: Option<crate::schedule::Stage>,
     pub(crate) candidate: Option<crate::provider::Candidate>,
     pub(crate) ordered: bool,
     pub(crate) updates: Vec<Update>,
@@ -350,6 +351,7 @@ impl Transition {
         Ok(Self {
             ordered,
             updates,
+            stage: None,
             candidate: None,
         })
     }

@@ -44,6 +44,7 @@ mod portable;
 mod provider;
 mod read;
 mod run;
+mod schedule;
 mod sweep;
 mod transition;
 
@@ -66,5 +67,6 @@ pub use portable::{CheckpointSchema, MigrationSampling, MigrationSchema, Verifie
 pub use provider::{DeviceBindings, DeviceBlock, DeviceField, DeviceInputs, ReductionKey};
 pub use read::{ReadSet, Reader};
 pub use run::{Bindings, Checkpoint, Run};
+pub use schedule::{DeviceSchedule, DeviceStage};
 pub use sweep::{SweepCase, SweepResolution, prepare_sweep};
 pub use transition::{State, Target, TargetScope, Targets, Tile, Transition};

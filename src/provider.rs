@@ -294,7 +294,7 @@ impl Transition {
         prepare: impl Fn() -> Result<P> + Send + Sync + 'static,
         instantiate: impl Fn(&P, DeviceInputs<'_>) -> Result<B> + Send + Sync + 'static,
     ) -> Result<Self> {
-        if self.candidate.is_some() {
+        if self.candidate.is_some() || self.stage.is_some() {
             return Err(Error::IncompatibleProvider);
         }
         self.candidate = Some(fields.candidate(self.updates.iter(), prepare, instantiate)?);
