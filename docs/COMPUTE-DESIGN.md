@@ -75,6 +75,8 @@ For a declared retry, prepare the trial body, acceptance branch and failure exit
 
 During preparation, use lifetimes to plan authoritative state, reusable intermediates and ordinary workspaces. Establish that the grant can support at least one legal strategy, including its required workspace. Account for any variable requirements using declared bounds or explicit admission checks when the demand becomes known. Instantiate the predictable storage once per run.
 
+For a [fixed host workspace](CONTRACT.md#per-run-host-workspaces), use the same declaration of numerical bytes as for a provider's private storage. The operation owns its Rust type and the bound on every internal table. Compute owns admission, initialization and the lifetime of the value. This keeps native algorithms usable independently and lets a run reuse typed storage without passing a lock through every call. Reject demand above the bound before modifying the work tables. A persistent cache that can affect future results belongs in checkpointed state.
+
 Use a managed pool for changes in sparse occupancy, occasional scratch space, optional layouts and device replicas. Track reserved capacity, physical allocations and occupied entries separately. A reservation alone cannot guarantee allocation. The grant covers the resources managed by compute.
 
 For example, with a 4 GiB grant and 2.5 GiB already committed, an optional 2 GiB replica would bring simultaneous demand to 4.5 GiB. Skip the replica and use a prepared legal alternative. If no strategy can meet mandatory demand, report the resource failure. Every fallback must still honor all requirements.
