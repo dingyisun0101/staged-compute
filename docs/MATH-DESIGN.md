@@ -242,6 +242,8 @@ The [standalone search](https://github.com/dingyisun0101/staged-math/blob/42e4d1
 
 The direct scan and indexed search both visit increasing logical pairs with the lower index first. The reverse follows immediately in directed mode. The index sorts a copy of the first coordinate with each point's logical index and keeps one row of candidate indices. Rebuilding after motion reuses those two buffers. Crowding on the projection axis can still leave every pair to check.
 
+**Inclusive cutoff** · With identical coordinates, geometry and radius, a change of provider must preserve the logical pair set. The [device comparison](https://github.com/dingyisun0101/staged-physics/blob/4af44a581225b49f86df98e9cee7f706051aa77a/verification/w04/README.md#cpu-and-cuda-cutoff-comparison) found that the two libraries can round the ordered binary64 `hypot` fold differently. A numerical tolerance on the distance cannot authorize a changed pair. The current standalone implementation keeps the existing host rule pending a decision on compatibility for a shared arithmetic implementation.
+
 **Check** · Compare both modes and searches against an integer all-pairs reference after motion. Check a periodic corner, overlapping search intervals, coincident points, a half-period tie, and radii immediately above and below a distance. Verify that indices, iteration order and displacement direction survive the internal sort.
 
 ### M09 · Match ranked pairs under degree limits
