@@ -306,6 +306,24 @@ The [matched W01 results](https://github.com/dingyisun0101/staged-physics/blob/e
 
 Automatic placement selected resident CUDA for both sustained workloads. The current planner chooses between a host implementation and one registered resident block. The mixed implementation is an independent comparator. The evidence covers this operation set and grant. New operations, grants, hardware and stochastic workloads need their own verification.
 
+## Next cross-library workload
+
+### W04 · Interacting particles with changing neighborhoods
+
+The next workload exercises changing interaction partners and irregular access as particles move. The prepared program must keep working when the neighbors change. Per [C03](COMPUTE-DESIGN.md#c03--fix-logical-dimensions-during-preparation), the extents of the particle and component axes can stay fixed while the occupied pairs vary. Particle identity must survive any provider-specific reordering used to improve locality.
+
+| Owner | Responsibility in this workload |
+| --- | --- |
+| Math | Express positions on shared particle and component axes. Supply independently usable operations for finding pairs. Preserve logical indices through any spatial reordering. |
+| Physics | Define the interaction law, physical eligibility and which quantities evolve. Evaluate position-dependent interactions against the state required by the integration stage. |
+| Compute | Prepare the dependencies and manage per-run storage within the grant. Keep unpublished work private and account for recurring search and transfer costs. |
+
+The [legacy cell traversal](https://github.com/dingyisun0101/staged-math/blob/3cb112a8d66dfeb47b70d08988c329ddb9564097/legacy/src/structure/spatial/native.rs) supplies unordered candidates from nearby cells. It is a reuse candidate. Its cell boundaries, clipping and traversal order do not define the physical model.
+
+A small independent all-pairs calculation should check the actual interaction set and resulting forces at successive states, including a pair entering and leaving range. A change to the search layout alone must preserve physical membership. Reuse the existing replay and sustained-cost criteria for the selected workload.
+
+**Open scope.** A geometric neighborhood can be derived from the current positions. A persistent bond can depend on earlier events even at identical positions. Under [P04](PHYSICS-DESIGN.md#p04--combine-independent-interaction-contributions), such changes require explicit transitions and the resulting physical state belongs in checkpoints. Whether W04 exercises persistent links in addition to geometric interactions remains open.
+
 ## Validation before expansion
 
 ### G01 · Qualify both CPU and GPU before adding operations
