@@ -47,6 +47,7 @@ mod run;
 mod schedule;
 mod sweep;
 mod transition;
+mod workspace;
 
 #[cfg(test)]
 mod tests;
@@ -70,3 +71,4 @@ pub use run::{Bindings, Checkpoint, Run};
 pub use schedule::{DeviceSchedule, DeviceStage};
 pub use sweep::{SweepCase, SweepResolution, prepare_sweep};
 pub use transition::{Partitions, State, Target, TargetScope, Targets, Tile, Transition};
+pub use workspace::Workspace;

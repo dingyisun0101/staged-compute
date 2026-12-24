@@ -236,7 +236,7 @@ impl ExecutionContext {
             // Inputs and retained snapshots are common. Each provider pays
             // only for its own workspaces, before comparing preferences and costs.
             let gpu_bytes = data.bytes.checked_add(gpu.bytes);
-            let host_bytes = data.bytes.checked_add(data.private_bytes);
+            let host_bytes = data.host_bytes();
             let fits = |bytes: Option<usize>| {
                 bytes.is_some_and(|n| self.limit.is_none_or(|limit| n <= limit))
             };

@@ -80,7 +80,7 @@ pub enum Error {
     },
     /// The per-run numerical storage budget is insufficient.
     MemoryLimit {
-        /// Bytes for all fields, output buffers and retained initial values.
+        /// Bytes for all fields, private buffers, workspaces and retained initial values.
         required: usize,
         /// Maximum admitted bytes.
         limit: usize,

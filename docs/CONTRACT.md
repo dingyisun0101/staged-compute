@@ -93,11 +93,47 @@ A selected provider prepares code once. At instantiation and restore, `DeviceInp
 
 Missing inputs fail with the affected plan slot. Every run owns its mutable state. Plans share immutable instructions and can be used concurrently. The consumer controls concurrency between runs.
 
-`ExecutionContext::memory_limit` bounds the logical bytes of field contents, private buffers that must coexist on the selected execution path, all provider-declared device storage and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes worker stacks and call-local scratch, allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
+`ExecutionContext::memory_limit` bounds the logical bytes of field contents, private buffers that must coexist on the selected execution path, host workspaces or provider-declared device storage and explicitly retained initial results per run. The tightest requested limit applies. This accounting excludes worker stacks and call-local scratch, allocator overhead, spare capacity, plan metadata, consumer allocations, returned observations and caller-owned checkpoints. It does not bound process memory.
 
 The planner computes the last reader of each private version after resolving ordered and simultaneous dependencies. It reuses a flat allocation only for the same Rust element type and count, starting with the instruction after that last reader. Published state and pending final outputs remain protected. Inspect the ordered pairs of old and new logical slots with `plan.workspace_reuse()`. Only ownership of an allocation moves. Neither its contents nor its earlier mathematical identity become an implicit argument. A failed host step restores the workspace arrangement before it returns.
 
 A resident block pays for host bindings, retained snapshots and its declared device buffers. The host executor's private outputs are excluded on that path. Each candidate must fit independently. The [lifetime checks](../tests/lifetimes.rs) exercise delayed reads and rollback. The [placement checks](../tests/placement.rs) cover admission and fallback at the exact memory limit.
+
+### Per-run host workspaces
+
+Use [Workspace](../src/workspace.rs) for reusable private storage in a host operation. Supply the maximum simultaneous numerical bytes and a fallible factory for a fresh value. The plan holds the factory. Each host run owns one value per declared operation. The value can be any `Send` Rust type with no borrowed inputs. The factory and kernel can be called concurrently for separate runs. The mutable workspace stays local to its run.
+
+```rust
+use staged_compute::{ExecutionContext, Field, Inputs, Program, Transition, Workspace};
+
+let mut x = Field::<i32>::new([2])?;
+let work = Workspace::new(size_of::<[i32; 2]>(), || Ok([0_i32; 2]));
+let step = Transition::ordered(&mut x, |mut x| {
+    x.update_with_workspace("reverse and add", (), work, |old, (), out, tmp| {
+        tmp.copy_from_slice(old);
+        tmp.reverse();
+        for (dst, &src) in out.iter_mut().zip(tmp.iter()) {
+            *dst = src.checked_add(1).ok_or(staged_compute::Error::Kernel("overflow"))?;
+        }
+        Ok(())
+    })
+})?;
+let plan = Program::declare().transition(step)
+    .prepare(&ExecutionContext::declare().memory_limit(24))?;
+let mut inputs = Inputs::new();
+inputs.bind(&x, [3, 5])?;
+let mut run = plan.instantiate(inputs)?;
+run.execute_steps(2)?;
+assert_eq!(run.observe(&x)?, [5, 7]);
+```
+
+The example charges eight bytes each for the field, output and workspace. For two targets use `overwrite_pair_with_workspace`. Its last two arguments are the partition interface and the mutable workspace. Write both outputs completely. A single-target `update_with_workspace` receives a default-filled output.
+
+**Admission** · Sum the declared budgets of all host operations because their allocations coexist throughout the run. Inspect them with `Instruction::host_workspace_bytes()`. Check the sum with fields, live output storage and retained results before selecting the provider. A resident plan skips those host factories and charges its own declared storage. If a host factory fails, initialization drops already created workspaces and returns the error. The plan stays reusable.
+
+**Ownership** · Compute cannot inspect the contents or allocation behavior of an opaque Rust value. As for device blocks, the operation owner must include all numerical storage and enforce any capacity limits. Use checked size arithmetic, reserve buffers at setup and reject requests beyond the declared bounds before growing storage. This path accepts a fixed budget. It does not provide a variable storage pool.
+
+**Recovery** · Initialize scratch before reading it on every call. Never rely on old contents after a successful step, failure or restore. A retry can see partially written scratch. An in-place restore retains the allocation. A checkpoint contains no workspace data. Creating a new run from a checkpoint invokes the factories again. Use fields for information that affects future results. The [workspace checks](../tests/workspace.rs) cover admission, factory failures, independent runs, restart, host retries and resident placement.
 
 ## Execute, observe and restore
 

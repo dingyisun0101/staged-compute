@@ -1,14 +1,11 @@
 use crate::{
-    Element, Error, Field, ReadSet, Result, Selection,
+    Element, Error, Field, ReadSet, Result, Selection, Workspace,
     device::Policies,
     field::{Buffer, Descriptor},
     read::{Frame, slice},
+    workspace::{Bind, Kernel},
 };
 use std::{any::Any, cell::RefCell, sync::Arc};
-
-/// An erased call acts on whole buffers. No type lookup occurs per element.
-pub(crate) type Kernel =
-    dyn Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8) -> Result<()> + Send + Sync;
 
 /// A logical update before placement and version resolution.
 pub(crate) struct Update {
@@ -19,7 +16,7 @@ pub(crate) struct Update {
     pub(crate) operations: Arc<[&'static str]>,
     pub(crate) inputs: Vec<Arc<Descriptor>>,
     pub(crate) policies: Policies,
-    pub(crate) invoke: Arc<Kernel>,
+    pub(crate) invoke: Kernel,
 }
 
 /// Clear unpublished data left by a previous step, including any failed attempt.
@@ -156,22 +153,52 @@ impl<T: Element> State<'_, T> {
         reads: R,
         kernel: impl for<'a> Fn(&[T], R::Slices<'a>, &mut [T]) -> Result<()> + Send + Sync + 'static,
     ) -> Result<()> {
+        self.single(operations, reads, (), move |old, input, out, ()| {
+            kernel(old, input, out)
+        })
+    }
+
+    /// Like [Self::update_with], with private scratch allocated once per host
+    /// run. The output starts at its default value. Scratch is unspecified.
+    pub fn update_with_workspace<R: ReadSet, W: Send + 'static>(
+        &mut self,
+        name: &'static str,
+        reads: R,
+        workspace: Workspace<W>,
+        kernel: impl for<'a> Fn(&[T], R::Slices<'a>, &mut [T], &mut W) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
+        self.single(vec![name], reads, workspace, kernel)
+    }
+
+    fn single<R: ReadSet, B: Bind>(
+        &mut self,
+        operations: Vec<&'static str>,
+        reads: R,
+        binding: B,
+        kernel: impl for<'a> Fn(&[T], R::Slices<'a>, &mut [T], &mut B::Scratch) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
         let name = *operations.last().ok_or(Error::EmptyTransition)?;
         let mut inputs = reads.dependencies().0;
         inputs.insert(0, self.field.desc.clone());
-        let invoke =
-            move |buffers: &[Buffer], slots: &[usize], outputs: &mut [Buffer], _: bool, _: u8| {
-                let old = slice(&buffers[slots[0]]);
-                let out = output(&mut outputs[0]);
-                kernel(
-                    old,
-                    R::decode(Frame {
-                        buffers,
-                        slots: &slots[1..],
-                    }),
-                    out,
-                )
-            };
+        let invoke = binding.bind(move |buffers, slots, outputs, _, _, scratch| {
+            let old = slice(&buffers[slots[0]]);
+            let out = output(&mut outputs[0]);
+            kernel(
+                old,
+                R::decode(Frame {
+                    buffers,
+                    slots: &slots[1..],
+                }),
+                out,
+                scratch,
+            )
+        });
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 1,
@@ -179,7 +206,7 @@ impl<T: Element> State<'_, T> {
             batch: [1, 1],
             inputs,
             policies: self.policies.clone(),
-            invoke: Arc::new(invoke),
+            invoke,
         });
         Ok(())
     }
@@ -241,7 +268,7 @@ impl<T: Element> State<'_, T> {
                 parameter.desc.clone(),
             ],
             policies: self.policies.combined(&other.policies),
-            invoke: Arc::new(invoke),
+            invoke: Kernel::Shared(Arc::new(invoke)),
         });
         Ok(())
     }
@@ -314,16 +341,71 @@ impl<T: Element> State<'_, T> {
         + Sync
         + 'static,
     ) -> Result<()> {
+        self.pair(
+            other,
+            name,
+            reads,
+            limit,
+            (),
+            move |old, inputs, out, pool, steps, ()| kernel(old, inputs, out, pool, steps),
+        )
+    }
+
+    /// Like [Self::overwrite_pair_with], with private scratch allocated once
+    /// per host run. Overwrite both outputs completely on success. Initialize
+    /// scratch before reading it, including after a retry or restore.
+    pub fn overwrite_pair_with_workspace<U: Element, R: ReadSet, W: Send + 'static>(
+        &mut self,
+        other: &mut State<'_, U>,
+        name: &'static str,
+        reads: R,
+        scratch: Workspace<W>,
+        kernel: impl for<'a> Fn(
+            (&[T], &[U]),
+            R::Slices<'a>,
+            (&mut [T], &mut [U]),
+            &Partitions,
+            &mut W,
+        ) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
+        self.pair(
+            other,
+            name,
+            reads,
+            std::num::NonZeroU8::MIN,
+            scratch,
+            move |old, inputs, out, pool, _, work| kernel(old, inputs, out, pool, work),
+        )
+    }
+
+    fn pair<U: Element, R: ReadSet, B: Bind>(
+        &mut self,
+        other: &mut State<'_, U>,
+        name: &'static str,
+        reads: R,
+        limit: std::num::NonZeroU8,
+        binding: B,
+        kernel: impl for<'a> Fn(
+            (&[T], &[U]),
+            R::Slices<'a>,
+            (&mut [T], &mut [U]),
+            &Partitions,
+            u8,
+            &mut B::Scratch,
+        ) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
         if !std::ptr::eq(self.draft, other.draft) {
             return Err(Error::DifferentTransitions);
         }
         let mut inputs = vec![self.field.desc.clone(), other.field.desc.clone()];
         inputs.extend(reads.dependencies().0);
-        let invoke = move |buffers: &[Buffer],
-                           slots: &[usize],
-                           outputs: &mut [Buffer],
-                           _parallel: bool,
-                           count: u8| {
+        let invoke = binding.bind(move |buffers, slots, outputs, _parallel, count, scratch| {
             let [first, second] = outputs else {
                 unreachable!("two prepared outputs")
             };
@@ -340,8 +422,9 @@ impl<T: Element> State<'_, T> {
                     _local: std::marker::PhantomData,
                 },
                 count,
+                scratch,
             )
-        };
+        });
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 2,
@@ -349,7 +432,7 @@ impl<T: Element> State<'_, T> {
             batch: [limit.get(); 2],
             inputs,
             policies: self.policies.combined(&other.policies),
-            invoke: Arc::new(invoke),
+            invoke,
         });
         Ok(())
     }

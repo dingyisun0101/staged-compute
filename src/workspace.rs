@@ -1,0 +1,96 @@
+//! Host scratch belongs to one instruction in one run. Initializers are
+//! shareable plan metadata. A bound call owns the actual typed value.
+
+use crate::{Result, field::Buffer};
+use std::sync::Arc;
+
+/// A fixed logical storage budget and fallible initializer for one host operation.
+///
+/// Include every numerical buffer the workspace may hold concurrently. As with
+/// device providers, the operation owner must honor that bound. Compute charges
+/// it before placement and creates the value once per host run, including when
+/// resuming a checkpoint into a new run. An in-place restore reuses it.
+///
+/// Scratch contents are unspecified on every entry, including after failure.
+/// Reinitialize any contents before reading them. Keep all evolving state in
+/// fields so that saving or discarding the workspace cannot change the result.
+pub struct Workspace<W> {
+    bytes: usize,
+    create: Box<dyn Fn() -> Result<W> + Send + Sync>,
+}
+
+impl<W: Send + 'static> Workspace<W> {
+    /// Declare the maximum numerical bytes and how to allocate fresh scratch.
+    /// This does not invoke the initializer.
+    pub fn new(bytes: usize, create: impl Fn() -> Result<W> + Send + Sync + 'static) -> Self {
+        Self {
+            bytes,
+            create: Box::new(create),
+        }
+    }
+}
+
+type Shared = dyn Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8) -> Result<()> + Send + Sync;
+pub(crate) type Local =
+    Box<dyn FnMut(&[Buffer], &[usize], &mut [Buffer], bool, u8) -> Result<()> + Send>;
+
+/// Only workspace users need a run-local closure. The existing path shares
+/// the kernel across runs without allocating or erasing a dummy workspace.
+#[derive(Clone)]
+pub(crate) enum Kernel {
+    Shared(Arc<Shared>),
+    Local {
+        bytes: usize,
+        create: Arc<dyn Fn() -> Result<Local> + Send + Sync>,
+    },
+}
+
+/// Reuse identical typed input decoding and output rules for both paths.
+pub(crate) trait Bind {
+    type Scratch;
+    fn bind(
+        self,
+        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut Self::Scratch) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Kernel;
+}
+
+impl Bind for () {
+    type Scratch = ();
+    fn bind(
+        self,
+        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut ()) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Kernel {
+        Kernel::Shared(Arc::new(move |inputs, slots, outputs, pool, steps| {
+            call(inputs, slots, outputs, pool, steps, &mut ())
+        }))
+    }
+}
+
+impl<W: Send + 'static> Bind for Workspace<W> {
+    type Scratch = W;
+    fn bind(
+        self,
+        call: impl Fn(&[Buffer], &[usize], &mut [Buffer], bool, u8, &mut W) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Kernel {
+        let call = Arc::new(call);
+        Kernel::Local {
+            bytes: self.bytes,
+            create: Arc::new(move || {
+                let mut scratch = (self.create)()?;
+                let call = call.clone();
+                Ok(Box::new(move |inputs, slots, outputs, pool, steps| {
+                    call(inputs, slots, outputs, pool, steps, &mut scratch)
+                }))
+            }),
+        }
+    }
+}

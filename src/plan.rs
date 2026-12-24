@@ -4,7 +4,7 @@ use crate::{
     device::Policies,
     field::{Descriptor, Id},
     observe::Retention,
-    transition::Kernel,
+    workspace::Kernel,
 };
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -177,7 +177,7 @@ impl Program {
             }
         }
         if data.factory.is_none() {
-            data.account(data.private_bytes)?;
+            data.bytes = data.host_bytes().ok_or(Error::SizeOverflow)?;
             if let Some(limit) = context.limit
                 && data.bytes > limit
             {
@@ -208,7 +208,7 @@ pub struct Instruction {
     pub(crate) first_output: usize,
     /// Prefix of the plan's buffer moves completed on entering this instruction.
     pub(crate) moves_end: usize,
-    pub(crate) invoke: Arc<Kernel>,
+    pub(crate) invoke: Kernel,
 }
 
 impl Instruction {
@@ -216,6 +216,15 @@ impl Instruction {
     fn advance(&self, current: &mut [usize]) {
         for (&target, version) in self.targets.iter().zip(self.outputs()) {
             current[target] = version;
+        }
+    }
+
+    /// Declared persistent scratch on the host path, excluding output slots.
+    /// A resident implementation supplies its own storage budget instead.
+    pub fn host_workspace_bytes(&self) -> usize {
+        match &self.invoke {
+            Kernel::Shared(_) => 0,
+            Kernel::Local { bytes, .. } => *bytes,
         }
     }
 
@@ -265,8 +274,8 @@ pub(crate) struct Prepared {
     pub(crate) initializers: Vec<(Id, Arc<crate::observe::Initializer>)>,
     pub(crate) fallbacks: Vec<Fallback>,
     pub(crate) bytes: usize,
-    /// Host workspace requirement, excluding resident provider storage.
-    pub(crate) private_bytes: usize,
+    /// Peak private host output storage after buffer reuse.
+    private_bytes: usize,
     /// Ordered transfers of expired private buffers into later logical slots.
     pub(crate) moves: Vec<(usize, usize)>,
     pub(crate) factory: Option<Arc<crate::provider::Factory>>,
@@ -277,6 +286,15 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
+    // Called during admission only, before charging a selected provider.
+    // A host-only overflow must not disqualify a fitting resident candidate.
+    pub(crate) fn host_bytes(&self) -> Option<usize> {
+        let base = self.bytes.checked_add(self.private_bytes)?;
+        self.instructions.iter().try_fold(base, |bytes, op| {
+            bytes.checked_add(op.host_workspace_bytes())
+        })
+    }
+
     fn account(&mut self, bytes: usize) -> Result<()> {
         self.bytes = self.bytes.checked_add(bytes).ok_or(Error::SizeOverflow)?;
         Ok(())

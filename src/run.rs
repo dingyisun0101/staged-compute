@@ -1,5 +1,9 @@
 use crate::{
-    Error, Inputs, Observable, Plan, Result, field::Buffer, observe::Snapshot, read::Frame,
+    Error, Inputs, Observable, Plan, Result,
+    field::Buffer,
+    observe::Snapshot,
+    read::Frame,
+    workspace::{Kernel, Local},
 };
 use std::sync::Arc;
 
@@ -60,9 +64,14 @@ impl Plan {
         saved: Option<(u64, Vec<Snapshot>)>,
     ) -> Result<Run> {
         let p = &self.inner;
+        let mut local = Vec::new();
         if p.factory.is_none() {
             let mut moves = p.moves.iter().peekable();
             for op in &p.instructions {
+                if let Kernel::Local { create, .. } = &op.invoke {
+                    local.try_reserve(1).map_err(|_| Error::AllocationFailed)?;
+                    local.push(create()?);
+                }
                 for &target in op.targets() {
                     let reused = moves.next_if(|&&(_, slot)| slot == buffers.len()).is_some();
                     buffers.push(p.fields[target].workspace(reused)?);
@@ -99,6 +108,7 @@ impl Plan {
             initial,
             completed,
             resident,
+            local,
             invalid: false,
         })
     }
@@ -108,6 +118,8 @@ impl Plan {
 pub struct Run {
     pub(crate) plan: Plan,
     pub(crate) resident: Option<Box<dyn crate::provider::Resident>>,
+    // In instruction order, skipping stateless kernels. Not checkpoint state.
+    local: Vec<Local>,
     invalid: bool,
     pub(crate) buffers: Vec<Buffer>,
     pub(crate) initial: Vec<Snapshot>,
@@ -148,6 +160,7 @@ impl Run {
             self.completed = end;
             return Ok(());
         }
+        let local = &mut self.local;
         let buffers = &mut self.buffers;
         let completed = &mut self.completed;
         let mut execute = |parallel| {
@@ -158,19 +171,22 @@ impl Run {
             'next: while *completed < end {
                 let steps = u8::try_from((end - *completed).min(u64::from(batch))).unwrap();
                 let mut moved = 0;
+                let mut calls = local.iter_mut();
                 for op in &p.instructions {
                     for &(old, new) in &p.moves[moved..op.moves_end] {
                         buffers.swap(old, new);
                     }
                     moved = op.moves_end;
                     let (inputs, outputs) = buffers.split_at_mut(op.first_output);
-                    if let Err(cause) = (op.invoke)(
-                        inputs,
-                        &op.reads,
-                        &mut outputs[..op.targets().len()],
-                        parallel,
-                        steps,
-                    ) {
+                    let outputs = &mut outputs[..op.targets().len()];
+                    let result = match &op.invoke {
+                        Kernel::Shared(call) => call(inputs, &op.reads, outputs, parallel, steps),
+                        Kernel::Local { .. } => {
+                            let call = calls.next().expect("bound host workspace");
+                            call(inputs, &op.reads, outputs, parallel, steps)
+                        }
+                    };
+                    if let Err(cause) = result {
                         // Return only storage moved before this failure. Numerical
                         // contents of the private workspace are no longer needed.
                         for &(old, new) in p.moves[..moved].iter().rev() {
