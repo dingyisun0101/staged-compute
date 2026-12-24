@@ -32,7 +32,7 @@ pub struct CostPoint {
 pub struct CostProfile {
     placement: Device,
     provider: &'static str,
-    points: Arc<[CostPoint]>,
+    curve: Curve,
 }
 
 impl CostProfile {
@@ -43,18 +43,18 @@ impl CostProfile {
         provider: &'static str,
         points: impl IntoIterator<Item = CostPoint>,
     ) -> Result<Self> {
-        let points: Arc<[CostPoint]> = points.into_iter().collect();
-        if placement == Device::Cpu
-            || provider.is_empty()
-            || points.len() < 2
-            || points.windows(2).any(|p| p[0].items >= p[1].items)
-        {
+        if placement == Device::Cpu || provider.is_empty() {
             return Err(Error::InvalidCostProfile);
         }
+        let curve = Curve::new(
+            points
+                .into_iter()
+                .map(|p| (p.items, [p.cpu_step_ps, p.gpu_step_ps])),
+        )?;
         Ok(Self {
             placement,
             provider,
-            points,
+            curve,
         })
     }
 
@@ -67,29 +67,95 @@ impl CostProfile {
         if placement != self.placement || provider != self.provider {
             return Ok(None);
         }
-        let points = &self.points;
-        match points.binary_search_by_key(&items, |p| p.items) {
-            Ok(i) => {
-                let p = points[i];
-                Ok(Some([u128::from(p.cpu_step_ps), u128::from(p.gpu_step_ps)]))
-            }
+        self.curve.costs(items)
+    }
+}
+
+/// A pair of competing step costs in the same work unit.
+#[derive(Clone, Debug)]
+struct Curve(Arc<[(usize, [u64; 2])]>);
+
+impl Curve {
+    fn new(points: impl Iterator<Item = (usize, [u64; 2])>) -> Result<Self> {
+        let points: Arc<[_]> = points.collect();
+        if points.len() < 2 || points.windows(2).any(|p| p[0].0 >= p[1].0) {
+            return Err(Error::InvalidCostProfile);
+        }
+        Ok(Self(points))
+    }
+
+    fn costs(&self, items: usize) -> Result<Option<[u128; 2]>> {
+        let points = &self.0;
+        match points.binary_search_by_key(&items, |p| p.0) {
+            Ok(i) => Ok(Some(points[i].1.map(u128::from))),
             Err(i) if i == 0 || i == points.len() => Ok(None),
             Err(i) => {
-                let (a, b) = (points[i - 1], points[i]);
+                let ((lo, a), (hi, b)) = (points[i - 1], points[i]);
                 // The weights sum to a u64 span. Even with both times at
                 // u64::MAX the weighted sum plus half the span fits in u128.
-                let span = u64::try_from(b.items - a.items).map_err(|_| Error::SizeOverflow)?;
-                let offset = u64::try_from(items - a.items).map_err(|_| Error::SizeOverflow)?;
+                let span = u64::try_from(hi - lo).map_err(|_| Error::SizeOverflow)?;
+                let offset = u64::try_from(items - lo).map_err(|_| Error::SizeOverflow)?;
                 let interpolate = |left: u64, right: u64| {
                     let sum = u128::from(left) * u128::from(span - offset)
                         + u128::from(right) * u128::from(offset);
                     (sum + u128::from(span / 2)) / u128::from(span)
                 };
-                Ok(Some([
-                    interpolate(a.cpu_step_ps, b.cpu_step_ps),
-                    interpolate(a.gpu_step_ps, b.gpu_step_ps),
-                ]))
+                Ok(Some([interpolate(a[0], b[0]), interpolate(a[1], b[1])]))
             }
         }
+    }
+}
+
+/// Recurring costs for a complete serial step and a step on the declared worker pool.
+#[cfg(feature = "parallel")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpuCostPoint {
+    /// Work items for the whole transition.
+    pub items: usize,
+    /// Picoseconds per step without a worker pool.
+    pub serial_step_ps: u64,
+    /// Picoseconds per step with all granted workers, including synchronization.
+    pub parallel_step_ps: u64,
+}
+
+/// A serial versus parallel comparison for one complete host workload.
+/// Both paths must have identical publication and scratch requirements.
+#[cfg(feature = "parallel")]
+#[derive(Clone, Debug)]
+pub struct CpuProfile {
+    workload: &'static str,
+    pub(crate) workers: std::num::NonZeroUsize,
+    curve: Curve,
+}
+
+#[cfg(feature = "parallel")]
+impl CpuProfile {
+    /// Supply a workload declared by [crate::Transition::with_cpu_workload],
+    /// at least two workers and at least two strictly increasing item counts.
+    pub fn new(
+        workload: &'static str,
+        workers: std::num::NonZeroUsize,
+        points: impl IntoIterator<Item = CpuCostPoint>,
+    ) -> Result<Self> {
+        if workload.is_empty() || workers.get() < 2 {
+            return Err(Error::InvalidCostProfile);
+        }
+        let curve = Curve::new(
+            points
+                .into_iter()
+                .map(|p| (p.items, [p.serial_step_ps, p.parallel_step_ps])),
+        )?;
+        Ok(Self {
+            workload,
+            workers,
+            curve,
+        })
+    }
+
+    pub(crate) fn costs(&self, workload: &str, items: usize) -> Result<Option<[u128; 2]>> {
+        if workload != self.workload {
+            return Ok(None);
+        }
+        self.curve.costs(items)
     }
 }

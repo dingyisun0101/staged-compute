@@ -56,6 +56,14 @@ pub struct Partitions {
 }
 
 impl Partitions {
+    /// Whether preparation assigned this kernel to a resident worker pool.
+    pub fn is_parallel(&self) -> bool {
+        #[cfg(feature = "parallel")]
+        return self.parallel;
+        #[cfg(not(feature = "parallel"))]
+        false
+    }
+
     /// Split a buffer at multiples of the requested number of sites.
     /// The callback gets the global start index and the writable region.
     pub fn for_each<T: Send>(
@@ -64,6 +72,16 @@ impl Partitions {
         sites: std::num::NonZeroUsize,
         work: impl Fn(usize, &mut [T]) -> Result<()> + Sync,
     ) -> Result<()> {
+        self.try_for_each(out, sites, work)
+    }
+
+    /// Like [Self::for_each], preserving the operation owner's error type.
+    pub fn try_for_each<T: Send, E: Send>(
+        &self,
+        out: &mut [T],
+        sites: std::num::NonZeroUsize,
+        work: impl Fn(usize, &mut [T]) -> std::result::Result<(), E> + Sync,
+    ) -> std::result::Result<(), E> {
         let size = sites.get();
         #[cfg(feature = "parallel")]
         if self.parallel && out.len() > size {
@@ -511,6 +529,8 @@ targets!(0:A, 1:B, 2:C, 3:D);
 /// Transition::ordered(&x, |mut state| state.update("write", |_,_| Ok(()))).unwrap();
 /// ```
 pub struct Transition {
+    #[cfg(feature = "parallel")]
+    pub(crate) cpu_workload: Option<(&'static str, usize)>,
     pub(crate) stage: Option<crate::schedule::Stage>,
     pub(crate) candidate: Option<crate::provider::Candidate>,
     pub(crate) ordered: bool,
@@ -518,6 +538,18 @@ pub struct Transition {
 }
 
 impl Transition {
+    /// Offer equivalent serial and partitioned execution of this entire
+    /// transition. The owner guarantees both paths use the declared storage.
+    /// A profile covers this transition alone, never additional transitions.
+    #[cfg(feature = "parallel")]
+    pub fn with_cpu_workload(mut self, name: &'static str, items: usize) -> Result<Self> {
+        if name.is_empty() || self.cpu_workload.is_some() {
+            return Err(Error::IncompatibleProvider);
+        }
+        self.cpu_workload = Some((name, items));
+        Ok(self)
+    }
+
     /// Later operations read earlier outputs in declaration order.
     pub fn ordered<T: Targets>(
         targets: T,
@@ -557,6 +589,8 @@ impl Transition {
             }
         }
         Ok(Self {
+            #[cfg(feature = "parallel")]
+            cpu_workload: None,
             ordered,
             updates,
             stage: None,

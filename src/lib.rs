@@ -71,6 +71,8 @@ pub use observe::{Measurement, Observable};
 pub use plan::{Instruction, Plan, Program};
 pub use portable::{CheckpointSchema, MigrationSampling, MigrationSchema, VerifiedMigration};
 pub use profile::{CostPoint, CostProfile};
+#[cfg(feature = "parallel")]
+pub use profile::{CpuCostPoint, CpuProfile};
 pub use provider::{DeviceBindings, DeviceBlock, DeviceField, DeviceInputs, ReductionKey};
 pub use read::{ReadSet, Reader};
 pub use run::{Bindings, Checkpoint, Run};

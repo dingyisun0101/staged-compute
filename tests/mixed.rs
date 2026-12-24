@@ -33,6 +33,8 @@ fn program(tick: &mut Field<u64>, mixed: bool, operation: Selection) -> Result<P
         || Ok(()),
         move |_, data| Ok(Counter(data.get(&key)?[0])),
     )?;
+    #[cfg(feature = "parallel")]
+    let step = step.with_cpu_workload("tick", 10)?;
     Ok(Program::declare().transition(step))
 }
 
@@ -248,5 +250,102 @@ fn profile_retains_exact_points_and_resolves_ties_on_cpu() -> Result<()> {
     let plan = p.prepare(&ctx)?;
     assert_eq!(plan.projected_costs(), Some([u128::from(u64::MAX); 2]));
     assert_eq!(plan.provider(), "host");
+    Ok(())
+}
+
+#[cfg(feature = "parallel")]
+fn cpu_profile(name: &'static str, serial: u64, parallel: u64) -> Result<CpuProfile> {
+    CpuProfile::new(
+        name,
+        2.try_into().unwrap(),
+        [5, 15].map(|items| CpuCostPoint {
+            items,
+            serial_step_ps: serial,
+            parallel_step_ps: parallel,
+        }),
+    )
+}
+
+#[cfg(feature = "parallel")]
+#[test]
+fn serial_pool_and_mixed_are_jointly_ranked() -> Result<()> {
+    let mut tick = Field::new([])?;
+    let p = program(&mut tick, true, Automatic)?;
+    for (serial, parallel, expected) in [
+        (7_000, 9_000, "host"),
+        (9_000, 7_000, "rayon"),
+        (10_000, 9_000, "counter"),
+        (8_000, 8_000, "host"),
+        (9_000, 8_000, "rayon"),
+    ] {
+        let ctx = price(2).grant_cpu_profile(cpu_profile("tick", serial, parallel)?)?;
+        let plan = p.prepare(&ctx)?;
+        assert_eq!(plan.provider(), expected);
+        assert_eq!(
+            plan.cpu_workers(),
+            match expected {
+                "host" => Some(1),
+                "rayon" => Some(2),
+                _ => None,
+            }
+        );
+        assert_eq!(
+            plan.projected_cpu_costs(),
+            Some([serial.into(), parallel.into()])
+        );
+        assert_eq!(
+            plan.projected_costs(),
+            Some([serial.min(parallel).into(), 8_000])
+        );
+        let cpu = if parallel < serial { "rayon" } else { "host" };
+        for policy in [Preferred(Cpu), Required(Cpu)] {
+            assert_eq!(
+                p.prepare(&ctx.clone().select_device(policy))?.provider(),
+                cpu
+            );
+        }
+        assert_eq!(
+            p.prepare(&ctx.clone().select_device(Preferred(Mixed)))?
+                .provider(),
+            "counter"
+        );
+        assert_eq!(p.prepare(&ctx.memory_limit(71))?.provider(), cpu);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "parallel")]
+#[test]
+fn profile_must_cover_the_host_comparison_only_when_needed() -> Result<()> {
+    let mut tick = Field::new([])?;
+    let p = program(&mut tick, false, Automatic)?;
+    let wrong = grant().grant_cpu_profile(cpu_profile("other", 1, 2)?)?;
+    assert!(matches!(p.prepare(&wrong), Err(Error::MissingCostEvidence)));
+    assert_eq!(
+        p.prepare(&wrong.clone().select_device(Required(Gpu)))?
+            .provider(),
+        "counter"
+    );
+    assert!(matches!(
+        p.prepare(&wrong.clone().select_device(Required(Cpu))),
+        Err(Error::MissingCostEvidence)
+    ));
+    assert_eq!(
+        p.prepare(&wrong.cpu_workers(1.try_into().unwrap())?)?
+            .provider(),
+        "counter"
+    );
+    let ctx = ExecutionContext::declare().grant_cpu_profile(cpu_profile("tick", 10, 2)?)?;
+    assert_eq!(p.prepare(&ctx)?.provider(), "rayon");
+    let step = Transition::ordered(&mut tick, |mut t| t.update("extra", |_, _| Ok(())))?;
+    let extra = p.transition(step);
+    assert!(matches!(
+        extra.prepare(&ctx),
+        Err(Error::MissingCostEvidence)
+    ));
+    assert!(matches!(
+        CpuProfile::new("tick", 1.try_into().unwrap(), []),
+        Err(Error::InvalidCostProfile)
+    ));
     Ok(())
 }

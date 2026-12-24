@@ -133,6 +133,18 @@ impl Program {
         data.assign_workspaces()?;
         // Compute admission once. A host-only overflow can still admit a resident block.
         data.host = data.host_budget(context.limit);
+        #[cfg(feature = "parallel")]
+        if let Some(profile) = &context.cpu_profile
+            && self.groups.iter().any(|g| g.cpu_workload.is_some())
+        {
+            // Do not apply one transition's measurements to a longer program.
+            if let [group] = self.groups.as_slice()
+                && let Some((name, items)) = group.cpu_workload
+            {
+                data.cpu_costs = profile.costs(name, items)?;
+            }
+            data.missing_cpu_costs = data.cpu_costs.is_none();
+        }
         // A candidate owns the whole ordered schedule. Admit every retained
         // measurement, resolve one placement and charge the block exactly once.
         let composed = if self.candidate.is_none() && context.gpu.is_some() {
@@ -190,7 +202,14 @@ impl Program {
                     limit,
                 });
             }
+            if data.missing_cpu_costs {
+                return Err(Error::MissingCostEvidence);
+            }
             #[cfg(feature = "parallel")]
+            if context.cpu_profile.is_none()
+                || data
+                    .cpu_costs
+                    .is_some_and(|[serial, parallel]| parallel < serial)
             {
                 data.pool = context.pool.clone();
             }
@@ -287,6 +306,8 @@ pub(crate) struct Prepared {
     pub(crate) factory: Option<Arc<crate::provider::Factory>>,
     pub(crate) provider: Option<&'static str>,
     pub(crate) projection: Option<[u128; 2]>,
+    pub(crate) cpu_costs: Option<[u128; 2]>,
+    pub(crate) missing_cpu_costs: bool,
     pub(crate) exchange: Option<crate::HostExchange>,
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<Arc<rayon::ThreadPool>>,
@@ -555,7 +576,23 @@ impl Plan {
     pub fn host_exchange(&self) -> Option<crate::HostExchange> {
         self.inner.exchange
     }
-    /// Projected CPU and resident picoseconds per step, including any mixed traffic.
+    /// Serial and pooled CPU picoseconds per step when a CPU profile applies.
+    pub fn projected_cpu_costs(&self) -> Option<[u128; 2]> {
+        self.inner.cpu_costs
+    }
+    /// Granted CPU workers for a selected host plan. Resident blocks report
+    /// no host pool, including mixed blocks with their own host orchestration.
+    pub fn cpu_workers(&self) -> Option<usize> {
+        if self.inner.factory.is_some() {
+            return None;
+        }
+        #[cfg(feature = "parallel")]
+        if let Some(pool) = &self.inner.pool {
+            return Some(pool.current_num_threads());
+        }
+        Some(1)
+    }
+    /// Best eligible CPU and resident picoseconds per step, including any mixed traffic.
     pub fn projected_costs(&self) -> Option<[u128; 2]> {
         self.inner.projection
     }

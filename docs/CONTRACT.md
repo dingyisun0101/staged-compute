@@ -88,6 +88,25 @@ For a retained live scalar, compute supplies a typed result slot for the duratio
 
 `grant_gpu(projection)` enables eligible implementations. Compare the projected cost per step for the whole block using item count times each device's rate plus its fixed cost. Supply calibrated rates for the granted resources and amortize recurring observation, synchronization and transfer costs at the intended cadence. CPU wins a tie. Inspect `projected_costs()`, `provider()` and the device of each instruction. The provider prepares code once per plan. Runs own their own buffers. Device allocation errors at instantiation are returned to the caller.
 
+### Planner-managed CPU execution
+
+With the `parallel` feature, an operation owner offers serial and partitioned implementations of a complete transition through `with_cpu_workload(name, items)`. Both paths use the same fields, workspace budget, ordering guarantees and publication boundary. The kernel borrows `Partitions`. Use `is_parallel()` to dispatch the prepared strategy and `try_for_each` to retain domain-specific errors across a joined pass. The earliest failing region in logical order supplies the error.
+
+```rust
+let costs = CpuProfile::new("solver", 4.try_into()?, [
+    CpuCostPoint { items: 100, serial_step_ps: 1_000, parallel_step_ps: 2_000 },
+    CpuCostPoint { items: 400, serial_step_ps: 4_000, parallel_step_ps: 2_500 },
+])?;
+let context = ExecutionContext::declare().grant_cpu_profile(costs)?;
+let plan = program.prepare(&context)?;
+```
+
+The [profile](../src/profile.rs) includes a worker count of at least two, a workload name and ordered whole-step costs for the caller and that pool. Granting it creates a reusable pool. A later `cpu_workers` call replaces the profile with a fixed worker grant. Changing either grant invalidates setup calibration. No worker count is inferred from the machine.
+
+When a matching profile covers the whole program, interpolate both host costs with the device profile rounding rule. Ties favor serial execution. Use the smaller host estimate in the existing CPU versus resident comparison, replacing the device grant's CPU estimate. The device term and mixed exchange prices stay unchanged. An equal device cost favors CPU. `Required(Cpu)` or a feasible CPU preference still permits both CPU paths. Resident requirements, feasible preferences and memory constraints retain precedence. Inspect `projected_cpu_costs()` for the serial and parallel estimates, `projected_costs()` for the effective CPU and resident totals, and `provider()` and `cpu_workers()` for the actual choice.
+
+A profile is specific to one offered transition. With a profiled grant, untagged programs stay serial on CPU. A name mismatch, missing size coverage or additional transitions alongside a tagged transition leave the CPU comparison unresolved. If selection needs it, preparation returns `MissingCostEvidence`. A required resident block can run independently. The [joint selection tests](../tests/mixed.rs) cover these rules.
+
 ### Device cost profiles
 
 Use [`CostProfile`](../src/profile.rs) when one rate and fixed cost cannot represent the whole range. The existing `grant_gpu(Projection)` and `grant_gpu_profile(CostProfile)` each replace the previous GPU grant and invalidate cached setup trials. Both preserve device policies, memory limits and the separate transfer prices.

@@ -4,6 +4,8 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 This refactor branch supports synchronous host execution, optional parallel tiles and explicitly registered resident GPU blocks. Its default build has no third-party dependencies. It is unpublished. The [compute contract](docs/CONTRACT.md) describes the current implementation. The [suite architecture](docs/STAGED-SUITE-ARCHITECTURE.md) and [implementation plan](docs/IMPLEMENTATION-PLAN.md) describe the full target, including mixed execution.
 
+With the parallel feature, a [CPU profile](docs/CONTRACT.md#planner-managed-cpu-execution) lets preparation compare serial execution and a fixed worker pool before choosing between CPU and a resident block.
+
 For a workload measured at several sizes, [grant a device cost profile](docs/CONTRACT.md#device-cost-profiles). Preparation interpolates recurring CPU and resident costs at the declared item count.
 
 When estimates for competing plans are incomplete, the owner can supply [representative workloads for bounded setup calibration](docs/CONTRACT.md#bounded-calibration-at-setup). The planner can reuse those measurements across preparations in the same configured context.

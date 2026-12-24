@@ -180,6 +180,8 @@ pub struct ExecutionContext {
     pub(crate) calibration: Option<crate::Calibration>,
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<std::sync::Arc<rayon::ThreadPool>>,
+    #[cfg(feature = "parallel")]
+    pub(crate) cpu_profile: Option<crate::CpuProfile>,
     pub(crate) limit: Option<usize>,
 }
 
@@ -246,10 +248,11 @@ impl ExecutionContext {
         self
     }
 
-    /// Grant a resident worker pool shared by plans using this context.
+    /// Grant a fixed worker pool. This replaces any profiled CPU grant.
     #[cfg(feature = "parallel")]
     pub fn cpu_workers(mut self, count: std::num::NonZeroUsize) -> Result<Self> {
         self.changed_grant();
+        self.cpu_profile = None;
         self.pool = if count.get() == 1 {
             None
         } else {
@@ -260,6 +263,18 @@ impl ExecutionContext {
             Some(std::sync::Arc::new(pool))
         };
         Ok(self)
+    }
+
+    /// Grant a resident pool and let preparation rank serial and pooled CPU
+    /// work before comparing the winning CPU costs with a resident block.
+    #[cfg(feature = "parallel")]
+    pub fn grant_cpu_profile(self, profile: crate::CpuProfile) -> Result<Self> {
+        let mut context = self.cpu_workers(profile.workers)?;
+        if context.pool.as_ref().map(|p| p.current_num_threads()) != Some(profile.workers.get()) {
+            return Err(Error::InvalidCostProfile);
+        }
+        context.cpu_profile = Some(profile);
+        Ok(context)
     }
 
     /// Compare a whole resident block against host execution only after checking
@@ -324,6 +339,15 @@ impl ExecutionContext {
                 GpuCost::Linear(linear) => Some(linear.costs(gpu.len)?),
                 GpuCost::Profile(profile) => profile.costs(placement, gpu.name, gpu.len)?,
             };
+            // A CPU profile supplies both host costs. A device-only profile
+            // supplies the host estimate only when no CPU comparison is requested.
+            if data.missing_cpu_costs {
+                data.projection = None;
+            } else if let (Some([serial, parallel]), Some([host, _])) =
+                (data.cpu_costs, &mut data.projection)
+            {
+                *host = serial.min(parallel);
+            }
             if let (Some([_, gpu_ps]), Some(exchange)) = (&mut data.projection, gpu.exchange) {
                 *gpu_ps = self
                     .transfer
