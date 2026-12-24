@@ -2,6 +2,19 @@
 
 Phase 2 translates the [suite architecture](STAGED-SUITE-ARCHITECTURE.md) into implementation and verification work. The decisions below apply to the rewrite. They describe the target layout and the checks needed to qualify it.
 
+## Refactor status
+
+The three independent crates implement the data-facing path from typed declarations through preparation, repeated execution, observation and restart. The [compute contract](CONTRACT.md), [math contract](https://github.com/dingyisun0101/staged-math/blob/4ebcf8abeec0cd601b5ce8f8b25952c04c9c6faf/docs/CONTRACT.md) and [physics contract](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/CONTRACT.md) describe the implemented surface. The branches remain unpublished.
+
+| Workload | Recorded evidence | Scope |
+| --- | --- | --- |
+| [W01 · Coupled spring chain](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/W01-RESULTS.md) | 16/16 recurring comparisons passed | Original CPU, GPU and Automatic milestone |
+| [W02 · Stochastic composition](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/W02-RESULTS.md) | 64/64 recurring comparisons passed | Tested chain and impulse schedules |
+| [W03 · Fluctuations](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/W03-RESULTS.md) | 242/242 moment checks passed | Statistical validation on the measured cases |
+| [W04 · Interacting particles](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/W04-ACTUAL-RESULTS.md) | CPU Automatic met every native bound in 43/54 cases | Performance remains open for the full worker panel |
+
+These results apply to the revisions, grants and reference implementations in each report. The first three studies were not repeated during the latest CPU calibration. The next performance work is to distinguish unstable width choices from small-network costs shared by every available width. These results leave the [acceptance rule](#v02--qualify-sustained-runtime-with-a-one-sided-confidence-bound) intact.
+
 ## Repository and crate structure
 
 The isolated `codex/refactor` worktrees start from the committed revisions below. The original checkouts retain their local edits.
@@ -461,7 +474,11 @@ At 16 network particles with two workers selected, the traced shared plan added 
 
 In this collection the current shared and exact staged pools differed by +0.40% and +6.42% at 60 network particles with two and three workers. The much larger gap above did not recur. The build path and host conditions differed. At 16 network particles the current four-worker plan still had an upper endpoint of +10.79% against native four. Tracing altered the compiled radial loop and shifted recurring medians by up to +17.60%. Base performance decisions on uninstrumented pairs.
 
-**Remaining work** · Measure recurring costs for the intended combination of pool capacity and selected width. Check the resulting choices on separate runs before qualifying the planner or Automatic. A fixed penalty inferred from a single shared-to-exact comparison lacks support. The earlier four-worker V03 result applies only to its original grant and references. Other machines, worker counts and exact accelerator crossover sizes remain open. Mixed network execution requires the CPU for exact selection. It cannot satisfy a pure GPU requirement. Additional mixed strategies, fully resident matching, indexed device search, pooling device replicas and allocation accounting across threads and devices remain open. The owner must enforce the declared maximum inside an opaque Rust workspace.
+**Capacity-specific CPU calibration** · The [CPU-only panel](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/W04-ACTUAL-RESULTS.md) measured serial execution and each parallel width under grants of two, three and four. Six profiles were frozen before independent validation. All 7,434 outputs matched reference bytes. Automatic reproduced every ranking. It met all eligible staged bounds in 49/54 cases and all native bounds in 43/54. Of the 18 cases at sizes held out of calibration, 16 passed both panels. All six cases at 60 passed. The [decisions](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/verification/w04-actual/decisions.csv) record each pool capacity and worker count.
+
+The five staged misses all selected three in a pool of four. [Forced-width comparisons](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/verification/w04-actual/widths.csv) found an alternative meeting the native bounds in four of the eleven native misses. No forced width met all native bounds for 8 or 12 network particles at any capacity or for 16 at capacity four. This diagnostic leaves the executor, public profile API and production choices unchanged.
+
+**Remaining work** · Separate stability of the calibration across independent measurement windows from recurring costs in small networks. A fixed penalty inferred from a single shared-to-exact comparison lacks support. The earlier four-worker V03 result applies only to its original grant and references. Other machines, worker counts and exact accelerator crossover sizes remain open. Mixed network execution requires the CPU for exact selection. It cannot satisfy a pure GPU requirement. Additional mixed strategies, fully resident matching, indexed device search, pooling device replicas and allocation accounting across threads and devices remain open. The owner must enforce the declared maximum inside an opaque Rust workspace.
 
 ## Validation before expansion
 
