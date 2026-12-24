@@ -320,9 +320,16 @@ The next workload exercises changing interaction partners and irregular access a
 
 The [legacy cell traversal](https://github.com/dingyisun0101/staged-math/blob/3cb112a8d66dfeb47b70d08988c329ddb9564097/legacy/src/structure/spatial/native.rs) supplies unordered candidates from nearby cells. It is a reuse candidate. Its cell boundaries, clipping and traversal order do not define the physical model.
 
-A small independent all-pairs calculation should check the actual interaction set and resulting forces at successive states, including a pair entering and leaving range. A change to the search layout alone must preserve physical membership. Reuse the existing replay and sustained-cost criteria for the selected workload.
+W04 covers both kinds of interaction.
 
-**Open scope.** A geometric neighborhood can be derived from the current positions. A persistent bond can depend on earlier events even at identical positions. Under [P04](PHYSICS-DESIGN.md#p04--combine-independent-interaction-contributions), such changes require explicit transitions and the resulting physical state belongs in checkpoints. Whether W04 exercises persistent links in addition to geometric interactions remains open.
+- **Geometric interactions** derive their current membership from positions at the required integration stage. Search structures can be rebuilt. A change in storage or traversal order must preserve physical membership.
+- **Persistent connections** can form, evolve and break through explicit [transitions](PHYSICS-DESIGN.md#p04--combine-independent-interaction-contributions). A pair leaving the search neighborhood remains connected until the model breaks the connection. Force evaluations and observations only read connection state. A rejected trial cannot publish a change.
+
+Checkpoint the logical endpoints, active membership and any attributes or event history needed to continue the evolution. Restoring a run must preserve differences between histories even when the current positions coincide. Rebuilding the spatial index must leave these differences intact.
+
+**Check** · Compare geometric membership and forces with an independent all-pairs calculation as a pair enters and leaves range. Separately check formation, evolution and breakage against a known sequence of connection states. Compare uninterrupted and restarted trajectories, including a restart while a connected pair is outside the search radius. Repeat after a storage permutation. Apply the existing replay and sustained-cost criteria to both cases.
+
+The [single-pair compute test](../tests/relation_state.rs) uses scripted motion and a two-step connection lifetime. Two runs reach the same positions with different connection states. After export and import into a separately declared host plan, each run reproduces its uninterrupted checkpoint bytes through the break step. This check covers publication and restart for fixed endpoints. Pair discovery, connection identity, forces and provider performance remain open.
 
 ## Validation before expansion
 
