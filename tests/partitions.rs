@@ -56,3 +56,40 @@ fn serial_passes() -> Result<()> {
 fn parallel_passes() -> Result<()> {
     run(ExecutionContext::declare().cpu_workers(3.try_into().unwrap())?)
 }
+
+#[test]
+fn single_operation_replays_a_failed_batch_before_publication() -> Result<()> {
+    let mut x = Field::<u64>::new([3])?;
+    let mut t = Field::<u64>::new([])?;
+    let step = Transition::simultaneous((&mut x, &mut t), |(mut a, mut b)| {
+        a.overwrite_pair_steps_with(
+            &mut b,
+            "local",
+            (),
+            8.try_into().unwrap(),
+            |(x, t), (), (y, next), _, count| {
+                next[0] = t[0] + u64::from(count);
+                for (x, y) in x.iter().zip(y) {
+                    *y = *x + u64::from(count);
+                }
+                if next[0] > 11 {
+                    return Err(Error::StepOverflow);
+                }
+                Ok(())
+            },
+        )
+    })?;
+    let plan = Program::declare()
+        .transition(step)
+        .prepare(&ExecutionContext::declare())?;
+    let mut data = Inputs::new();
+    data.bind(&x, [0; 3])?;
+    data.bind_shaped(&t, [], [0])?;
+    let mut run = plan.instantiate(data)?;
+    assert!(
+        matches!(run.execute_steps(19),Err(Error::Execution{completed_steps:11,cause,..}) if *cause==Error::StepOverflow)
+    );
+    assert_eq!(run.observe(&x)?, [11; 3]);
+    assert_eq!(run.observe(&t)?, [11]);
+    Ok(())
+}

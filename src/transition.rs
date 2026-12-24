@@ -15,7 +15,7 @@ pub(crate) struct Update {
     pub(crate) name: &'static str,
     /// Write targets occupy this prefix of the inputs.
     pub(crate) outputs: usize,
-    pub(crate) batch: u8,
+    pub(crate) batch: [u8; 2],
     pub(crate) operations: Arc<[&'static str]>,
     pub(crate) inputs: Vec<Arc<Descriptor>>,
     pub(crate) policies: Policies,
@@ -176,7 +176,7 @@ impl<T: Element> State<'_, T> {
             name,
             outputs: 1,
             operations: operations.into(),
-            batch: 1,
+            batch: [1, 1],
             inputs,
             policies: self.policies.clone(),
             invoke: Arc::new(invoke),
@@ -234,7 +234,7 @@ impl<T: Element> State<'_, T> {
             name,
             outputs: 2,
             operations: Arc::from([name]),
-            batch: tile.steps.get(),
+            batch: [1, tile.steps.get()],
             inputs: vec![
                 self.field.desc.clone(),
                 other.field.desc.clone(),
@@ -283,6 +283,37 @@ impl<T: Element> State<'_, T> {
         + Sync
         + 'static,
     ) -> Result<()> {
+        self.overwrite_pair_steps_with(
+            other,
+            name,
+            reads,
+            std::num::NonZeroU8::MIN,
+            move |old, inputs, out, pool, _| kernel(old, inputs, out, pool),
+        )
+    }
+
+    /// As in [Self::overwrite_pair_with], with an explicit promise that
+    /// the pure kernel can perform between one and `limit` consecutive steps.
+    /// Only a single-operation plan can receive multiple steps. The executor
+    /// replays failed batches one step at a time to recover the exact boundary.
+    /// Auxiliary reads must stay constant throughout a batch.
+    pub fn overwrite_pair_steps_with<U: Element, R: ReadSet>(
+        &mut self,
+        other: &mut State<'_, U>,
+        name: &'static str,
+        reads: R,
+        limit: std::num::NonZeroU8,
+        kernel: impl for<'a> Fn(
+            (&[T], &[U]),
+            R::Slices<'a>,
+            (&mut [T], &mut [U]),
+            &Partitions,
+            u8,
+        ) -> Result<()>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<()> {
         if !std::ptr::eq(self.draft, other.draft) {
             return Err(Error::DifferentTransitions);
         }
@@ -292,7 +323,7 @@ impl<T: Element> State<'_, T> {
                            slots: &[usize],
                            outputs: &mut [Buffer],
                            _parallel: bool,
-                           _: u8| {
+                           count: u8| {
             let [first, second] = outputs else {
                 unreachable!("two prepared outputs")
             };
@@ -308,13 +339,14 @@ impl<T: Element> State<'_, T> {
                     parallel: _parallel,
                     _local: std::marker::PhantomData,
                 },
+                count,
             )
         };
         self.draft.0.borrow_mut().push(Update {
             name,
             outputs: 2,
             operations: Arc::from([name]),
-            batch: 1,
+            batch: [limit.get(); 2],
             inputs,
             policies: self.policies.combined(&other.policies),
             invoke: Arc::new(invoke),

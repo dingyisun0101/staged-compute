@@ -203,7 +203,7 @@ pub struct Instruction {
     pub(crate) name: &'static str,
     pub(crate) reads: Box<[usize]>,
     targets: Box<[usize]>,
-    pub(crate) batch: u8,
+    pub(crate) batch: [u8; 2],
     operations: Arc<[&'static str]>,
     pub(crate) first_output: usize,
     /// Prefix of the plan's buffer moves completed on entering this instruction.

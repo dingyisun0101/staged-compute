@@ -152,7 +152,7 @@ impl Run {
         let completed = &mut self.completed;
         let mut execute = |parallel| {
             let mut batch = match p.instructions.as_slice() {
-                [single] if parallel => single.batch,
+                [single] => single.batch[usize::from(parallel)],
                 _ => 1,
             };
             'next: while *completed < end {
