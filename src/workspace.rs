@@ -1,8 +1,12 @@
 //! Host scratch belongs to one instruction in one run. Initializers are
 //! shareable plan metadata. A bound call owns the actual typed value.
 
-use crate::{Error, Result, field::Buffer};
+use crate::{Error, Result, ScratchPool, field::Buffer, scratch::SharedCache};
 use std::sync::Arc;
+
+/// Only managed table factories can join the run's shared cache. Opaque
+/// initializers always own their full reservation, even in a composition.
+type Factory<W> = dyn Fn(Option<&SharedCache>) -> Result<W> + Send + Sync;
 
 /// A fixed logical storage budget and fallible initializer for one host operation.
 ///
@@ -16,7 +20,19 @@ use std::sync::Arc;
 /// fields so that saving or discarding the workspace cannot change the result.
 pub struct Workspace<W> {
     bytes: usize,
-    create: Box<dyn Fn() -> Result<W> + Send + Sync>,
+    pooled: usize,
+    create: Box<Factory<W>>,
+}
+
+impl Workspace<ScratchPool> {
+    /// Preserve the managed portion separately through arbitrary nested zips.
+    pub(crate) fn tables(bytes: usize) -> Self {
+        Self {
+            bytes,
+            pooled: bytes,
+            create: Box::new(move |cache| Ok(ScratchPool::new(bytes, cache))),
+        }
+    }
 }
 
 impl<W: Send + 'static> Workspace<W> {
@@ -25,7 +41,8 @@ impl<W: Send + 'static> Workspace<W> {
     pub fn new(bytes: usize, create: impl Fn() -> Result<W> + Send + Sync + 'static) -> Self {
         Self {
             bytes,
-            create: Box::new(create),
+            pooled: 0,
+            create: Box::new(move |_| create()),
         }
     }
     /// Compose independently sized scratch for one host operation. The
@@ -36,9 +53,12 @@ impl<W: Send + 'static> Workspace<W> {
             .bytes
             .checked_add(other.bytes)
             .ok_or(Error::SizeOverflow)?;
-        Ok(Workspace::new(bytes, move || {
-            Ok(((self.create)()?, (other.create)()?))
-        }))
+        Ok(Workspace {
+            bytes,
+            // Each pooled portion is bounded by its checked total.
+            pooled: self.pooled + other.pooled,
+            create: Box::new(move |cache| Ok(((self.create)(cache)?, (other.create)(cache)?))),
+        })
     }
 }
 
@@ -53,7 +73,8 @@ pub(crate) enum Kernel {
     Shared(Arc<Shared>),
     Local {
         bytes: usize,
-        create: Arc<dyn Fn() -> Result<Local> + Send + Sync>,
+        pooled: usize,
+        create: Arc<Factory<Local>>,
     },
 }
 
@@ -96,8 +117,9 @@ impl<W: Send + 'static> Bind for Workspace<W> {
         let call = Arc::new(call);
         Kernel::Local {
             bytes: self.bytes,
-            create: Arc::new(move || {
-                let mut scratch = (self.create)()?;
+            pooled: self.pooled,
+            create: Arc::new(move |cache| {
+                let mut scratch = (self.create)(cache)?;
                 let call = call.clone();
                 Ok(Box::new(move |inputs, slots, outputs, pool, steps| {
                     call(inputs, slots, outputs, pool, steps, &mut scratch)

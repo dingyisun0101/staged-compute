@@ -141,7 +141,7 @@ The example charges eight bytes each for the field, output and workspace. For tw
 
 Use `first.zip(second)?` to combine independently declared workspaces for one operation. This checks the sum before either factory runs. The kernel receives the pair by mutable reference. An initializer failure drops any earlier value from that pair.
 
-**Admission** · Sum the declared budgets of all host operations because their allocations coexist throughout the run. Inspect them with `Instruction::host_workspace_bytes()`. Check the sum with fields, live output storage and retained results before selecting the provider. A resident plan skips those host factories and charges its own declared storage. If a host factory fails, initialization drops already created workspaces and returns the error. The plan stays reusable.
+**Admission** · Inspect the local budget with `Instruction::host_workspace_bytes()`. Every opaque `Workspace::new` value lives for the entire run. Charge all such values, fields, live output storage and retained results in full. Add the [managed pool budget](#sharing-host-tables-under-memory-pressure) before selecting a provider. Use `Plan::storage_bytes()` for the resulting reservation. A resident plan skips those host factories and charges its own declared storage. If a host factory fails, initialization drops already created workspaces and returns the error. The plan stays reusable.
 
 **Ownership** · Compute cannot inspect the contents or allocation behavior of an opaque Rust value. As for device blocks, the operation owner must include all numerical storage and enforce any capacity limits. Use checked size arithmetic, reserve buffers at setup and reject requests beyond the declared bounds before growing storage. Use a [bounded pool](#variable-host-tables) for variable occupancy within that budget.
 
@@ -178,11 +178,27 @@ assert_eq!(run.observe(&x)?, [5, 9, 0]);
 
 The plan charges 12 bytes each for input, private output and the pool. Only two positive rows occupy the table. `pool.usage()` separates the reservation, numerical bytes backing live and cached tables, bytes leased for current capacities and successful nonempty numerical buffer allocations. A table starts empty. Read its occupied slice through `&rows`, its row count with `len()` and its admitted length with `capacity()`. An excess push fails without growing the table. Use `fill_remaining(value)` to initialize any unused rows.
 
-Each run starts with an empty cache. Dropping a table returns the buffer to this pool, including on a failed step. The next matching element type and entry count can reuse it without clearing numerical memory or allocating new backing storage. Only newly initialized rows are accessible. Idle buffers can be evicted to serve another layout. A large previous request cannot prevent two smaller live tables from fitting. Changing sizes can trigger new allocations even with the same reservation. An in-place restore keeps cached storage. Restoring into a new run creates an empty pool.
+Each run starts with an empty cache. Dropping a table returns the buffer to the backing cache, including on a failed step. The next matching element type and entry count can reuse it without clearing numerical memory or allocating new backing storage. Only newly initialized rows are accessible. Idle buffers can be evicted to serve another layout. A large previous request cannot prevent two smaller live tables from fitting. Changing sizes can trigger new allocations even with the same reservation. An in-place restore keeps cached storage. Restoring into a new run creates an empty pool.
 
 A mandatory `table` request fails with `ScratchLimit` if its capacity and the other live tables exceed the local reservation. Allocation can still fail within the reservation. Use `optional_table` only when an equivalent algorithm can proceed without it. A short reservation or failed allocation yields `None`. Invalid layouts still fail. A kernel must preserve every numerical and reproducibility requirement on either path. A missing table never authorizes truncating the data.
 
-The [host checks](../tests/scratch.rs) inspect pool counters, concurrent types, reuse, eviction, mandatory rejection, optional fallback and rollback. These counters exclude allocator overhead, table metadata, spare capacity and allocations outside the pool. Individual operations retain separate reservations. Resident providers account for device storage independently.
+The [host checks](../tests/scratch.rs) inspect pool counters, concurrent types, reuse, eviction, mandatory rejection, optional fallback and rollback. These counters exclude allocator overhead, table metadata, spare capacity and allocations outside the pool. Resident providers account for device storage independently.
+
+### Sharing host tables under memory pressure
+
+Each `ScratchPool::workspace(bytes)` keeps its local limit. Preparation prefers a private cache per pool. When the total exceeds an explicit memory limit, compute tries a shared cache for the run. This changes neither the declaration nor the order of operations. Host instructions finish in sequence, including any work on parallel partitions. Only idle buffers can pass from one operation to another.
+
+Let $F$ be the storage that must coexist, including every opaque workspace. Let $P_i$ be the sum of managed pool reservations within instruction $i$, including nested `zip` combinations. Pools used in one instruction may all be live at once. For a limit $L$ the planner applies these rules before comparing placement costs.
+
+| Grant | Host plan |
+| --- | --- |
+| $L \ge F + \sum_i P_i$ or no limit | Private caches. Reserve $F + \sum_i P_i$. |
+| $F + \max_i P_i \le L < F + \sum_i P_i$ | One shared cache with $L-F$ bytes. Spare capacity can retain several layouts. |
+| $L < F + \max_i P_i$ | Host unavailable. Report the minimum when a host plan is required. |
+
+For example, two sequential operations using 64 MiB of managed tables each can share 64 MiB beyond $F$. Two such pools zipped into one operation require the full 128 MiB. Two opaque 64 MiB values also need 128 MiB because both initializers run once and the values coexist. Neither type identity nor matching byte counts allow compute to discard an opaque value.
+
+In `pool.usage()`, `reserved_bytes` and `leased_bytes` describe that pool. The backing cache reports `allocated_bytes` and `allocations`. In shared mode those two counters include other pools in this run. Do not sum them across pools. A matching idle buffer transfers empty. Different layouts can cause repeated evictions and allocations when the cache cannot hold both. The [sharing checks](../tests/shared_scratch.rs) cover this tradeoff, typed reuse, rollback, restore, independent runs and admission against a resident alternative.
 
 ## Execute, observe and restore
 

@@ -177,7 +177,9 @@ impl Program {
             }
         }
         if data.factory.is_none() {
-            data.bytes = data.host_bytes().ok_or(Error::SizeOverflow)?;
+            let host = data.host_budget(context.limit).ok_or(Error::SizeOverflow)?;
+            data.bytes = host.bytes;
+            data.shared_scratch = host.shared_scratch;
             if let Some(limit) = context.limit
                 && data.bytes > limit
             {
@@ -219,8 +221,8 @@ impl Instruction {
         }
     }
 
-    /// Declared persistent scratch on the host path, excluding output slots.
-    /// A resident implementation supplies its own storage budget instead.
+    /// Local host reservation, including any managed pools. Sequential pools
+    /// can share backing storage, so use [Plan::storage_bytes] for the total.
     pub fn host_workspace_bytes(&self) -> usize {
         match &self.invoke {
             Kernel::Shared(_) => 0,
@@ -276,6 +278,8 @@ pub(crate) struct Prepared {
     pub(crate) bytes: usize,
     /// Peak private host output storage after buffer reuse.
     private_bytes: usize,
+    /// Bound on the cache shared by sequential host instructions, when needed.
+    pub(crate) shared_scratch: Option<usize>,
     /// Ordered transfers of expired private buffers into later logical slots.
     pub(crate) moves: Vec<(usize, usize)>,
     pub(crate) factory: Option<Arc<crate::provider::Factory>>,
@@ -286,13 +290,44 @@ pub(crate) struct Prepared {
     pub(crate) pool: Option<Arc<rayon::ThreadPool>>,
 }
 
+/// Storage required by a host candidate before device selection. An
+/// infeasible limit reports the smallest legal footprint for diagnostics.
+pub(crate) struct HostBudget {
+    pub(crate) bytes: usize,
+    shared_scratch: Option<usize>,
+}
+
 impl Prepared {
-    // Called during admission only, before charging a selected provider.
-    // A host-only overflow must not disqualify a fitting resident candidate.
-    pub(crate) fn host_bytes(&self) -> Option<usize> {
-        let base = self.bytes.checked_add(self.private_bytes)?;
-        self.instructions.iter().try_fold(base, |bytes, op| {
-            bytes.checked_add(op.host_workspace_bytes())
+    /// Preserve independent caches when they fit. Dispatch is sequential
+    /// even with parallel partitions inside a kernel. Thus the largest sum
+    /// of zipped pools bounds all simultaneous leases. Opaque values coexist
+    /// throughout the run and must always be charged in full.
+    pub(crate) fn host_budget(&self, limit: Option<usize>) -> Option<HostBudget> {
+        let mut fixed = self.bytes.checked_add(self.private_bytes)?;
+        let mut separate = Some(0_usize);
+        let mut peak = 0;
+        for op in &self.instructions {
+            if let Kernel::Local { bytes, pooled, .. } = &op.invoke {
+                fixed = fixed.checked_add(bytes - pooled)?;
+                separate = separate.and_then(|n| n.checked_add(*pooled));
+                peak = peak.max(*pooled);
+            }
+        }
+        let total = separate.and_then(|n| fixed.checked_add(n));
+        if let Some(limit) = limit
+            && total.is_none_or(|bytes| bytes > limit)
+        {
+            // Use all remaining room to cache incompatible layouts. Avoid
+            // an overflowing sum of disjoint reservations masking a legal plan.
+            let minimum = fixed.checked_add(peak)?;
+            return Some(HostBudget {
+                bytes: minimum.max(limit),
+                shared_scratch: limit.checked_sub(fixed),
+            });
+        }
+        Some(HostBudget {
+            bytes: total?,
+            shared_scratch: None,
         })
     }
 

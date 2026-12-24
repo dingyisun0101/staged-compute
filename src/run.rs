@@ -66,11 +66,12 @@ impl Plan {
         let p = &self.inner;
         let mut local = Vec::new();
         if p.factory.is_none() {
+            let cache = p.shared_scratch.map(crate::scratch::SharedCache::new);
             let mut moves = p.moves.iter().peekable();
             for op in &p.instructions {
                 if let Kernel::Local { create, .. } = &op.invoke {
                     local.try_reserve(1).map_err(|_| Error::AllocationFailed)?;
-                    local.push(create()?);
+                    local.push(create(cache.as_ref())?);
                 }
                 for &target in op.targets() {
                     let reused = moves.next_if(|&&(_, slot)| slot == buffers.len()).is_some();
