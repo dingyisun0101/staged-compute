@@ -85,6 +85,13 @@ pub enum Error {
         /// Maximum admitted bytes.
         limit: usize,
     },
+    /// Concurrent tables exceed one host scratch pool's reservation.
+    ScratchLimit {
+        /// Bytes for live tables together with the requested table.
+        required: usize,
+        /// Bytes reserved for the pool during preparation.
+        limit: usize,
+    },
     /// Provider dependencies or types do not match the declared operation.
     IncompatibleProvider,
     /// Provider initialization, synchronization or readback failed.

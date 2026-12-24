@@ -79,6 +79,8 @@ For a [fixed host workspace](CONTRACT.md#per-run-host-workspaces), use the same 
 
 Use a managed pool for changes in sparse occupancy, occasional scratch space, optional layouts and device replicas. Track reserved capacity, physical allocations and occupied entries separately. A reservation alone cannot guarantee allocation. The grant covers the resources managed by compute.
 
+[Variable host tables](CONTRACT.md#variable-host-tables) implement this policy within a single operation. Reserve a bound on the live mix of table capacities. Check actual requests against that reservation. Idle typed storage is reusable and evictable. Caches are private to a run and have no checkpoint identity. Sharing surplus grants across independent operations and pooling device replicas remain open.
+
 For example, with a 4 GiB grant and 2.5 GiB already committed, an optional 2 GiB replica would bring simultaneous demand to 4.5 GiB. Skip the replica and use a prepared legal alternative. If no strategy can meet mandatory demand, report the resource failure. Every fallback must still honor all requirements.
 
 **Check** · Exercise both optional and mandatory demand above the grant. After warm-up, count numerical allocations across repeated steps with stable demand. The target is zero recurring allocations. Measure growth separately when demand changes.

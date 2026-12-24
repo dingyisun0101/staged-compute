@@ -133,9 +133,46 @@ Use `first.zip(second)?` to combine independently declared workspaces for one op
 
 **Admission** · Sum the declared budgets of all host operations because their allocations coexist throughout the run. Inspect them with `Instruction::host_workspace_bytes()`. Check the sum with fields, live output storage and retained results before selecting the provider. A resident plan skips those host factories and charges its own declared storage. If a host factory fails, initialization drops already created workspaces and returns the error. The plan stays reusable.
 
-**Ownership** · Compute cannot inspect the contents or allocation behavior of an opaque Rust value. As for device blocks, the operation owner must include all numerical storage and enforce any capacity limits. Use checked size arithmetic, reserve buffers at setup and reject requests beyond the declared bounds before growing storage. This path accepts a fixed budget. It does not provide a variable storage pool.
+**Ownership** · Compute cannot inspect the contents or allocation behavior of an opaque Rust value. As for device blocks, the operation owner must include all numerical storage and enforce any capacity limits. Use checked size arithmetic, reserve buffers at setup and reject requests beyond the declared bounds before growing storage. Use a [bounded pool](#variable-host-tables) for variable occupancy within that budget.
 
 **Recovery** · Initialize scratch before reading it on every call. Never rely on old contents after a successful step, failure or restore. A retry can see partially written scratch. An in-place restore retains the allocation. A checkpoint contains no workspace data. Creating a new run from a checkpoint invokes the factories again. Use fields for information that affects future results. The [workspace checks](../tests/workspace.rs) cover admission, factory failures, independent runs, restart, host retries and resident placement.
+
+### Variable host tables
+
+A [scratch pool](../src/scratch.rs) shares one reservation among tables used by the same operation. It composes with other workspaces using `zip`. Declare a byte bound at setup. Ask for typed tables when the number of rows becomes known. This lets a sparse algorithm reserve for the largest possible mix of live rows even when individual tables reach their maxima at different times.
+
+```rust
+use staged_compute::{ExecutionContext, Field, Inputs, Program, ScratchPool, Transition};
+
+let mut x = Field::<i32>::new([3])?;
+let pool = ScratchPool::workspace(3 * size_of::<i32>());
+let step = Transition::ordered(&mut x, |mut x| {
+    x.update_with_workspace("compact positives", (), pool, |old, (), out, pool| {
+        let positive = old.iter().copied().filter(|&v| v > 0);
+        let mut rows = pool.table::<i32>(positive.clone().count())?;
+        for value in positive {
+            rows.push(value)?;
+        }
+        out[..rows.len()].copy_from_slice(&rows);
+        Ok(())
+    })
+})?;
+let plan = Program::declare().transition(step)
+    .prepare(&ExecutionContext::declare().memory_limit(36))?;
+let mut inputs = Inputs::new();
+inputs.bind(&x, [5, -1, 9])?;
+let mut run = plan.instantiate(inputs)?;
+run.execute_steps(2)?;
+assert_eq!(run.observe(&x)?, [5, 9, 0]);
+```
+
+The plan charges 12 bytes each for input, private output and the pool. Only two positive rows occupy the table. `pool.usage()` separates the reservation, numerical bytes backing live and cached tables, bytes leased for current capacities and successful nonempty numerical buffer allocations. A table starts empty. Read its occupied slice through `&rows`, its row count with `len()` and its admitted length with `capacity()`. An excess push fails without growing the table. Use `fill_remaining(value)` to initialize any unused rows.
+
+Each run starts with an empty cache. Dropping a table returns the buffer to this pool, including on a failed step. The next matching element type and entry count can reuse it without clearing numerical memory or allocating new backing storage. Only newly initialized rows are accessible. Idle buffers can be evicted to serve another layout. A large previous request cannot prevent two smaller live tables from fitting. Changing sizes can trigger new allocations even with the same reservation. An in-place restore keeps cached storage. Restoring into a new run creates an empty pool.
+
+A mandatory `table` request fails with `ScratchLimit` if its capacity and the other live tables exceed the local reservation. Allocation can still fail within the reservation. Use `optional_table` only when an equivalent algorithm can proceed without it. A short reservation or failed allocation yields `None`. Invalid layouts still fail. A kernel must preserve every numerical and reproducibility requirement on either path. A missing table never authorizes truncating the data.
+
+The [host checks](../tests/scratch.rs) inspect pool counters, concurrent types, reuse, eviction, mandatory rejection, optional fallback and rollback. These counters exclude allocator overhead, table metadata, spare capacity and allocations outside the pool. Individual operations retain separate reservations. Resident providers account for device storage independently.
 
 ## Execute, observe and restore
 

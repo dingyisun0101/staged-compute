@@ -45,6 +45,7 @@ mod provider;
 mod read;
 mod run;
 mod schedule;
+mod scratch;
 mod sweep;
 mod transition;
 mod workspace;
@@ -69,6 +70,7 @@ pub use provider::{DeviceBindings, DeviceBlock, DeviceField, DeviceInputs, Reduc
 pub use read::{ReadSet, Reader};
 pub use run::{Bindings, Checkpoint, Run};
 pub use schedule::{DeviceSchedule, DeviceStage};
+pub use scratch::{PoolUsage, ScratchPool, ScratchTable};
 pub use sweep::{SweepCase, SweepResolution, prepare_sweep};
 pub use transition::{Partitions, State, Target, TargetScope, Targets, Tile, Transition};
 pub use workspace::Workspace;
