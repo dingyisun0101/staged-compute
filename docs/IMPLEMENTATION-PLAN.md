@@ -351,6 +351,10 @@ The [native pair checks](https://github.com/dingyisun0101/staged-math/blob/42e4d
 
 The [direction checks](https://github.com/dingyisun0101/staged-physics/blob/c2f9da17b7f6b6a0595da6468c0bb45c8348c235/verification/w04/README.md#independent-directions) track opposite signed images and independent connection lifetimes. At step 5 only the reverse link remains, outside the formation radius. A fresh plan resumes from that archive and reproduces the subsequent breakage, new IDs and final bytes of an uninterrupted eight-step batch. A separate consumer built the two search modes and a continuous connection using only the default physics dependency.
 
+The [shared capacity checks](https://github.com/dingyisun0101/staged-physics/blob/235ea3cd03f301aeb65defda7ecc305832617391/verification/w04/README.md#shared-capacity) enumerate all 64 directed subsets on three particles under 27 assignments of limits. For all three counting rules, forward and reversed traversal agree with independent endpoint counts. A rejected proposal preserves the preceding archive. Separate runs demonstrate retention and replacement under a common plan. A standalone physics consumer ran the capacity example without compute.
+
+The [P08 constraint](PHYSICS-DESIGN.md#p08--allow-connections-to-compete-for-shared-capacity) validates a supplied set. The choice between competing feasible subsets remains open.
+
 The native index uses caller-owned scratch. Integrating that workspace with a prepared compute grant, the full particle collection and workload law, GPU execution and sustained performance remain open.
 
 ## Validation before expansion

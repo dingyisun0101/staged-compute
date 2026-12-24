@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P07 cover interactions, evolution, step acceptance and connection identity. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P08 cover interactions, evolution, step acceptance, connection identity and shared limits. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
 
 ## Declaring physical state
 
@@ -124,3 +124,13 @@ Publish the active IDs, endpoints, attributes and any state needed to assign fut
 For [indexed draws](IMPLEMENTATION-PLAN.md#randomness-and-replay) specific to a live connection, use its logical identity with the declared purpose and event coordinates. A formation decision that precedes assignment needs its own candidate event coordinates. Across paired cases the model must establish event correspondence. Equal local serial numbers alone cannot establish it after their formation histories diverge.
 
 **Check** · Give two connections the same endpoints. Break the newer one and move the survivor to a different row. Restart, then reconnect the same particles. Verify a fresh ID for the new connection, unchanged identity and indexed samples for the survivor, and agreement with uninterrupted execution. Reverse the discovery order and exercise failure after only part of a batch has been assigned.
+
+### P08 · Allow connections to compete for shared capacity
+
+A model can declare a [shared physical limit](https://github.com/dingyisun0101/staged-physics/blob/235ea3cd03f301aeb65defda7ecc305832617391/docs/CONNECTIONS.md#shared-capacity) on the number of active connections per particle. Incident limits count both endpoints. Outgoing and incoming limits count the corresponding endpoint of each directed link. A direction-specific limit requires directed pairs. Each lifetime consumes a site independently, even for repeated endpoint keys.
+
+Check the proposed active set for each shared resource. Include every surviving link, even outside the search radius. Exclude retired links. If several constraints apply, the set must satisfy all of them. A limit of zero forbids use of that resource. Unconstrained interactions require no capacity counters.
+
+Eligibility, feasibility and selection have different roles. The law identifies eligible candidates. The limits determine which subsets can coexist. When more than one subset is feasible, the rule selecting a subset is a physical choice. Candidate traversal, worker scheduling and available storage cannot silently make it. Assign new IDs only to accepted formations. Publish the selected set and resulting ID state together.
+
+**Check** · With unit limits on A, B, C and D, the eligible connections AB, BC and CD cannot coexist. BC alone and the pair AB plus CD are both feasible. Verify the same feasibility under permutations. Reject an overfull proposal without consuming an ID, changing an existing connection or altering the checkpoint.
