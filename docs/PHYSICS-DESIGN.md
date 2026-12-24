@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P06 cover interactions, evolution and step acceptance. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P07 cover interactions, evolution, step acceptance and connection identity. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
 
 ## Declaring physical state
 
@@ -67,7 +67,7 @@ let total = (&gravitational)
     .finish()?;
 ```
 
-The planner may fuse operations, evaluate independent contributions concurrently or reuse a single accumulator. It must preserve the declared arithmetic order, validation behavior and any requested observations. The caller need not allocate or clear a force buffer. Interactions that change state, such as breaking a bond, require an explicit transition.
+The planner may fuse operations, evaluate independent contributions concurrently or reuse a single accumulator. It must preserve the declared arithmetic order, validation behavior and any requested observations. The caller need not allocate or clear a force buffer. Interactions that change state, such as breaking a bond, require an explicit transition. See [P07](#p07--give-each-persistent-connection-its-own-identity) for connection lifetimes.
 
 **Check** · Compare fused and separate execution of the same ordered sum with inputs sensitive to rounding. Observe one contribution independently. Verify the total, the observation and the absence of accumulated values from a preceding step.
 
@@ -104,3 +104,15 @@ A prescribed method uses the supplied time increment for each step. An adaptive 
 `execute_steps(n)` counts completed outer transitions. When each transition consists of one adaptive step, `n` counts accepted steps. Rejected trials never count toward `n`. A checkpoint at a completed boundary includes the controller state needed to continue, such as the next proposed increment. Ordinary rejection requires no checkpoint restore.
 
 **Check** · Start at time zero with one integration step per transition. For `execute_steps(2)`, reject a proposed increment of 0.5 and accept increments of 0.25 and 0.125. Verify three trials, two completed steps, final time 0.375 and unchanged stochastic progression on rejection. Repeat with two single-step calls, checkpoint and restore between calls, and compare the final state with the uninterrupted run. Exercise retry exhaustion separately and verify that it reports failure.
+
+### P07 · Give each persistent connection its own identity
+
+A persistent connection has a logical ID for its entire lifetime. The endpoints are data. A model may enforce at most one active connection per pair or allow several. Each accepted formation has its own ID, including a new formation between previously connected endpoints. Breaking a connection retires its ID. Storage can be reused immediately once prior reads finish.
+
+A connection keeps its ID and attributes across reordering, compaction and restart. The model supplies enough information to distinguish simultaneous formations. Given the same accepted events and starting state, ID assignment must be independent of candidate traversal, worker scheduling and storage layout. A failed or rejected step cannot consume an ID. Report exhaustion before reuse or wraparound.
+
+Publish the active IDs, endpoints, attributes and any state needed to assign future IDs together. Checkpoint that state even when no connections remain. For example, saving only the largest *active* ID loses information when the most recently formed connection breaks.
+
+For [indexed draws](IMPLEMENTATION-PLAN.md#randomness-and-replay) specific to a live connection, use its logical identity with the declared purpose and event coordinates. A formation decision that precedes assignment needs its own candidate event coordinates. Across paired cases the model must establish event correspondence. Equal local serial numbers alone cannot establish it after their formation histories diverge.
+
+**Check** · Give two connections the same endpoints. Break the newer one and move the survivor to a different row. Restart, then reconnect the same particles. Verify a fresh ID for the new connection, unchanged identity and indexed samples for the survivor, and agreement with uninterrupted execution. Reverse the discovery order and exercise failure after only part of a batch has been assigned.
