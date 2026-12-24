@@ -322,6 +322,8 @@ The next workload exercises changing interaction partners and irregular access a
 
 The [legacy cell traversal](https://github.com/dingyisun0101/staged-math/blob/3cb112a8d66dfeb47b70d08988c329ddb9564097/legacy/src/structure/spatial/native.rs) supplies unordered candidates from nearby cells. It is a reuse candidate. Its cell boundaries, clipping and traversal order do not define the physical model.
 
+**Direction** · W04 supports [unordered and directed pairs](MATH-DESIGN.md#m08--declare-unordered-or-directed-pairs). Discovery can share a distance calculation for the two orientations. The model decides which directions are eligible, how a connection evolves and what each endpoint receives.
+
 W04 covers both kinds of interaction.
 
 - **Geometric interactions** derive their current membership from positions at the required integration stage. Search structures can be rebuilt. A change in storage or traversal order must preserve physical membership.
@@ -345,7 +347,11 @@ The [three-particle geometry check](https://github.com/dingyisun0101/staged-phys
 
 For persistent connections, the law chooses the nearest or continuous image. The [image checks](https://github.com/dingyisun0101/staged-physics/blob/3e687d6fbdeff63f7f7f96899dcaa577df74343c/verification/w04/README.md#persistent-images) compare both rules at a half-box crossing and compare wrapped and unwrapped motion across multiple boxes. At restart in a box of length 10, the same positions yield displacements 4 and 14. Replaying through a further crossing preserves both values at each comparison and the complete checkpoint bytes. A rejected image update preserves the preceding archive. The documented examples ran in a fresh consumer of the default physics build.
 
-The geometric test visits all three pairs directly. Spatial indexing, the workload law, the particle collection interface and sustained performance remain open.
+The [native pair checks](https://github.com/dingyisun0101/staged-math/blob/42e4d10ce85d46616add52091dd047fcda44d3bd/tests/neighbors.rs) compare the direct scan and a reusable first-axis index with an independent integer reference. The [force check](https://github.com/dingyisun0101/staged-physics/blob/c2f9da17b7f6b6a0595da6468c0bb45c8348c235/tests/particle_geometry.rs) runs the native index on observed positions at four boundaries. Both geometries agree with the prepared all-pairs measurement on membership and every force component.
+
+The [direction checks](https://github.com/dingyisun0101/staged-physics/blob/c2f9da17b7f6b6a0595da6468c0bb45c8348c235/verification/w04/README.md#independent-directions) track opposite signed images and independent connection lifetimes. At step 5 only the reverse link remains, outside the formation radius. A fresh plan resumes from that archive and reproduces the subsequent breakage, new IDs and final bytes of an uninterrupted eight-step batch. A separate consumer built the two search modes and a continuous connection using only the default physics dependency.
+
+The native index uses caller-owned scratch. Integrating that workspace with a prepared compute grant, the full particle collection and workload law, GPU execution and sustained performance remain open.
 
 ## Validation before expansion
 

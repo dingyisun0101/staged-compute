@@ -1,6 +1,6 @@
 # staged-math design
 
-This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M07 cover axes, mathematical roles, rank and spatial geometry. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
+This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M08 cover axes, mathematical roles, rank, spatial geometry and pair relationships. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
 
 ## Implementation status
 
@@ -231,3 +231,13 @@ The [standalone binary64 operation](https://github.com/dingyisun0101/staged-math
 Math also exposes [displacement to an explicit image](https://github.com/dingyisun0101/staged-math/blob/c44e24472444927dcf11ab0b7f44624041d58af8/docs/CONTRACT.md#following-a-particular-image). For endpoints $a,b$ and signed image $n$, evaluate $b-a+nL$ componentwise. If the stored endpoints wrap by $c_a,c_b$ periods, the corresponding image becomes $n+c_b-c_a$. The operations are pure. The caller supplies the signed crossings, including crossings of multiple periods in one step. The [interaction law](PHYSICS-DESIGN.md#p07--give-each-persistent-connection-its-own-identity) determines which image to use and when to publish its state.
 
 **Check** · Compare open and periodic displacements for the same coordinates. Reverse the endpoints and translate them independently by whole periods. The [native checks](https://github.com/dingyisun0101/staged-math/blob/c44e24472444927dcf11ab0b7f44624041d58af8/tests/geometry.rs) include integer image enumeration, half-period ties, gaps near the precision limit and out-of-range data. For each candidate search, compare membership and forces with an independent all-pairs reference, including interactions across faces and corners.
+
+### M08 · Declare unordered or directed pairs
+
+A relationship declares its mode within one logical point set. An unordered key identifies a pair by its two indices in ascending order. A directed key retains the source and target in that order. Exchanging the endpoints of a directed pair produces another key. Distinct points may coincide. The W04 neighborhood excludes self-pairs. The mode and endpoints together describe the relationship. [Physics](PHYSICS-DESIGN.md#p07--give-each-persistent-connection-its-own-identity) assigns a separate identity to each connection lifetime.
+
+The [standalone search](https://github.com/dingyisun0101/staged-math/blob/42e4d10ce85d46616add52091dd047fcda44d3bd/docs/CONTRACT.md#unordered-and-directed-neighbors) computes distance once for each candidate and checks an inclusive search radius. Unordered mode emits one matching record. Directed mode emits both orientations, each with the displacement from its source to its target. Apply model eligibility independently after discovery. Use a search radius covering every possible eligible orientation.
+
+The direct scan and indexed search both visit increasing logical pairs with the lower index first. The reverse follows immediately in directed mode. The index sorts a copy of the first coordinate with each point's logical index and keeps one row of candidate indices. Rebuilding after motion reuses those two buffers. Crowding on the projection axis can still leave every pair to check.
+
+**Check** · Compare both modes and searches against an integer all-pairs reference after motion. Check a periodic corner, overlapping search intervals, coincident points, a half-period tie, and radii immediately above and below a distance. Verify that indices, iteration order and displacement direction survive the internal sort.
