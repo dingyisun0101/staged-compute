@@ -149,3 +149,104 @@ fn placement_separates_archives_even_with_the_same_provider_name() -> Result<()>
     assert_eq!(migratable.provider(), (Mixed, "counter"));
     Ok(())
 }
+
+fn point(items: usize, cpu_step_ps: u64, gpu_step_ps: u64) -> CostPoint {
+    CostPoint {
+        items,
+        cpu_step_ps,
+        gpu_step_ps,
+    }
+}
+
+#[test]
+fn profile_admission_and_missing_evidence() -> Result<()> {
+    let a = point(8, 1, 3);
+    let b = point(9, 1, 2);
+    for invalid in [
+        CostProfile::new(Cpu, "counter", [a, b]),
+        CostProfile::new(Gpu, "", [a, b]),
+        CostProfile::new(Gpu, "counter", []),
+        CostProfile::new(Gpu, "counter", [a]),
+        CostProfile::new(Gpu, "counter", [b, a]),
+        CostProfile::new(Gpu, "counter", [b, b]),
+    ] {
+        assert!(matches!(invalid, Err(Error::InvalidCostProfile)));
+    }
+    let mut tick = Field::new([])?;
+    let p = program(&mut tick, false, Automatic)?;
+    for profile in [
+        CostProfile::new(Gpu, "counter", [a, b])?,
+        CostProfile::new(Gpu, "counter", [point(11, 3, 4), point(12, 4, 5)])?,
+        CostProfile::new(Gpu, "other", [a, point(10, 1, 2)])?,
+        CostProfile::new(Mixed, "counter", [a, point(10, 1, 2)])?,
+    ] {
+        let ctx = grant().grant_gpu_profile(profile);
+        assert!(matches!(p.prepare(&ctx), Err(Error::MissingCostEvidence)));
+        let required = p.prepare(&ctx.clone().select_device(Required(Gpu)))?;
+        assert_eq!(required.provider(), "counter");
+        assert_eq!(required.projected_costs(), None);
+        let preferred = p.prepare(&ctx.clone().select_device(Preferred(Cpu)))?;
+        assert_eq!(preferred.provider(), "host");
+        assert_eq!(preferred.projected_costs(), None);
+        assert_eq!(p.prepare(&ctx.clone().memory_limit(71))?.provider(), "host");
+        let linear = ctx.grant_gpu(Projection {
+            cpu_ps: 3,
+            gpu_ps: 2,
+            cpu_fixed_ns: 0,
+            gpu_fixed_ns: 0,
+        });
+        assert_eq!(p.prepare(&linear)?.projected_costs(), Some([30, 20]));
+    }
+    Ok(())
+}
+
+#[test]
+fn profile_interpolates_adjacent_points_then_charges_mixed_traffic_once() -> Result<()> {
+    let mut tick = Field::new([])?;
+    let p = program(&mut tick, true, Automatic)?;
+    let costs = CostProfile::new(
+        Mixed,
+        "counter",
+        [
+            point(1, 700, 800),
+            point(8, 9_000, 2_501),
+            point(12, 11_000, 1_500),
+            point(100, 15_000, 13_000),
+        ],
+    )?;
+    let unpriced = grant().grant_gpu_profile(costs.clone());
+    assert_eq!(p.prepare(&unpriced)?.provider(), "host");
+    let mixed = p.prepare(&price(2).grant_gpu_profile(costs.clone()))?;
+    assert_eq!(mixed.projected_costs(), Some([10_000, 8_001]));
+    assert_eq!(mixed.provider(), "counter");
+    let host = p.prepare(&price(3).grant_gpu_profile(costs))?;
+    assert_eq!(host.projected_costs(), Some([10_000, 10_001]));
+    assert_eq!(host.provider(), "host");
+    let mut inputs = Inputs::new();
+    inputs.bind_shaped(&tick, [], [7])?;
+    let mut run = mixed.instantiate(inputs)?;
+    run.execute_steps(4)?;
+    assert_eq!(run.observe(&tick)?, [11]);
+    Ok(())
+}
+
+#[test]
+fn profile_retains_exact_points_and_resolves_ties_on_cpu() -> Result<()> {
+    let mut tick = Field::new([])?;
+    let p = program(&mut tick, false, Automatic)?;
+    let lo = point(1, 100, 99);
+    let hi = point(usize::MAX, u64::MAX, u64::MAX);
+    let exact = point(10, 51, 50);
+    for costs in [vec![exact, hi], vec![lo, exact], vec![lo, exact, hi]] {
+        let ctx = grant().grant_gpu_profile(CostProfile::new(Gpu, "counter", costs)?);
+        let plan = p.prepare(&ctx)?;
+        assert_eq!(plan.provider(), "counter");
+        assert_eq!(plan.projected_costs(), Some([51, 50]));
+    }
+    let large = [point(0, u64::MAX, u64::MAX), hi];
+    let ctx = grant().grant_gpu_profile(CostProfile::new(Gpu, "counter", large)?);
+    let plan = p.prepare(&ctx)?;
+    assert_eq!(plan.projected_costs(), Some([u128::from(u64::MAX); 2]));
+    assert_eq!(plan.provider(), "host");
+    Ok(())
+}

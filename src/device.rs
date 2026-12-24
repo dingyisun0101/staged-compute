@@ -1,4 +1,4 @@
-use crate::{Error, Result};
+use crate::{CostProfile, Error, Result};
 use Device::*;
 use Selection::*;
 
@@ -165,11 +165,17 @@ impl TransferCost {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum GpuCost {
+    Linear(Projection),
+    Profile(CostProfile),
+}
+
 /// Grants host execution and optional device and memory resources.
 #[derive(Clone, Debug, Default)]
 pub struct ExecutionContext {
     policies: Policies,
-    pub(crate) gpu: Option<Projection>,
+    pub(crate) gpu: Option<GpuCost>,
     transfer: Option<TransferCost>,
     pub(crate) calibration: Option<crate::Calibration>,
     #[cfg(feature = "parallel")]
@@ -218,7 +224,16 @@ impl ExecutionContext {
     #[must_use]
     pub fn grant_gpu(mut self, projection: Projection) -> Self {
         self.changed_grant();
-        self.gpu = Some(projection);
+        self.gpu = Some(GpuCost::Linear(projection));
+        self
+    }
+
+    /// Admit GPU implementations with a measured [CostProfile] in place of
+    /// a linear projection. Ranking outside the profile requires new evidence.
+    #[must_use]
+    pub fn grant_gpu_profile(mut self, profile: CostProfile) -> Self {
+        self.changed_grant();
+        self.gpu = Some(GpuCost::Profile(profile));
         self
     }
 
@@ -304,15 +319,17 @@ impl ExecutionContext {
             reason = Reason::RequiredBy(scope);
         } else if !priced {
             reason = Reason::MissingTransferCost;
-        } else if let (Some(cost), Some(gpu)) = (self.gpu, candidate) {
-            let [cpu_ps, mut gpu_ps] = cost.costs(gpu.len)?;
-            if let Some(exchange) = gpu.exchange {
-                gpu_ps = self
+        } else if let (Some(cost), Some(gpu)) = (&self.gpu, candidate) {
+            data.projection = match cost {
+                GpuCost::Linear(linear) => Some(linear.costs(gpu.len)?),
+                GpuCost::Profile(profile) => profile.costs(placement, gpu.name, gpu.len)?,
+            };
+            if let (Some([_, gpu_ps]), Some(exchange)) = (&mut data.projection, gpu.exchange) {
+                *gpu_ps = self
                     .transfer
                     .expect("priced provider")
-                    .charge(exchange, gpu_ps)?;
+                    .charge(exchange, *gpu_ps)?;
             }
-            data.projection = Some([cpu_ps, gpu_ps]);
             // Inputs and retained snapshots are common. Each provider pays
             // only for its own workspaces, before comparing preferences and costs.
             let gpu_bytes = data.bytes.checked_add(gpu.bytes);
@@ -329,9 +346,13 @@ impl ExecutionContext {
                 }
                 reason = Reason::MemoryLimit;
             } else if !fits(host_bytes)
-                || required
-                    .or(preferred)
-                    .map_or(gpu_ps < cpu_ps, |(_, d)| d == placement)
+                || match required.or(preferred) {
+                    Some((_, device)) => device == placement,
+                    None => {
+                        let [cpu_ps, gpu_ps] = data.projection.ok_or(Error::MissingCostEvidence)?;
+                        gpu_ps < cpu_ps
+                    }
+                }
             {
                 if !fits(host_bytes) {
                     reason = Reason::MemoryLimit;

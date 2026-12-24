@@ -61,6 +61,8 @@ pub enum Error {
     ConflictingPreferences,
     /// A comparison needs complete estimates or matching representative workloads.
     MissingCostEvidence,
+    /// A provider cost profile needs a valid identity and ordered sample sizes.
+    InvalidCostProfile,
     /// Fixtures for competing plans describe different workloads.
     IncompatibleFixtures,
     /// The calibration budget or environment identifier is invalid.

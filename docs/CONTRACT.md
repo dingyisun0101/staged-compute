@@ -88,6 +88,25 @@ For a retained live scalar, compute supplies a typed result slot for the duratio
 
 `grant_gpu(projection)` enables eligible implementations. Compare the projected cost per step for the whole block using item count times each device's rate plus its fixed cost. Supply calibrated rates for the granted resources and amortize recurring observation, synchronization and transfer costs at the intended cadence. CPU wins a tie. Inspect `projected_costs()`, `provider()` and the device of each instruction. The provider prepares code once per plan. Runs own their own buffers. Device allocation errors at instantiation are returned to the caller.
 
+### Device cost profiles
+
+Use [`CostProfile`](../src/profile.rs) when one rate and fixed cost cannot represent the whole range. The existing `grant_gpu(Projection)` and `grant_gpu_profile(CostProfile)` each replace the previous GPU grant and invalidate cached setup trials. Both preserve device policies, memory limits and the separate transfer prices.
+
+```rust
+let profile = CostProfile::new(Gpu, "solver", [
+    CostPoint { items: 100, cpu_step_ps: 1_000, gpu_step_ps: 1_800 },
+    CostPoint { items: 400, cpu_step_ps: 4_000, gpu_step_ps: 2_100 },
+])?;
+let context = ExecutionContext::declare().grant_gpu_profile(profile);
+let plan = program.prepare(&context)?;
+```
+
+Each point supplies **total picoseconds for one recurring step** under the intended inputs, observation cadence, hardware, worker grant and build. Include the host solver for a mixed implementation. Exclude one-time setup and the mixed exchange priced by `TransferCost`. Use the same work unit as `DeviceBindings::new`. For example, a particle provider that declares $n^2$ items needs the square of its particle count. The owner is responsible for matching the environment and workload to the measurements.
+
+Require at least two strictly increasing item counts, a nonempty provider name and the device class `Gpu` or `Mixed`. Invalid declarations return `InvalidCostProfile`. At preparation a binary search finds the exact point or its two neighbors. Linearly interpolate each cost in item count with integer arithmetic, rounding to the nearest picosecond with halves upward. Costs may decrease. Apply mixed exchange prices once after interpolation. At 200 items the example yields 2,000 ps for CPU and 1,900 ps for the GPU. Equal totals favor CPU. The profile is immutable and shared across context clones. Stepping uses the prepared choice without further lookup or calibration.
+
+For a different provider name or class or a count outside the measured range there is no estimate. If two admissible choices still need ranking, preparation returns `MissingCostEvidence`. If policy or memory already determines the choice, preparation can continue and `projected_costs()` returns `None` when no comparison is available. A profile never launches trial runs. The [placement tests](../tests/mixed.rs) cover these cases and mixed transfer accounting.
+
 ### Mixed placement
 
 A [resident block](../src/provider.rs) that performs numerical work on both processors declares `with_host_exchange(HostExchange { download_bytes, upload_bytes, synchronizations })`. Declare per-step upper bounds for variable traffic. Include device data, host scratch and transfer buffers in the block's storage grant. Compute records `Mixed` on every instruction of this indivisible block. Plain GPU orchestration and observation readback remain GPU execution. A numerical decision on the CPU, such as maximum-cardinality matching between GPU steps, requires mixed placement.
