@@ -210,7 +210,7 @@ The [event declaration](https://github.com/dingyisun0101/staged-math/blob/219878
 
 The [CUDA checks](https://github.com/dingyisun0101/staged-physics/blob/c8b6af90e0142a48dc1c2302bd4af378f6931dc4/tests/support/baoab_cuda.rs) compared displacement and velocity bits at 131 successive boundaries for 257 sites starting at event $2^{55}+3$. The native solver consumed normals generated separately on CUDA. The paired run, a single batch and continuation from step 3 all yielded identical final archive bytes. The isolated bath matched direct recurrence through a chunk boundary and checkpoint restore. These comparisons keep the native normal transform fixed.
 
-A fresh Git consumer ran the documented host and CUDA examples. The host example with impulses retained the digest above. Both W01 sizes matched their full deterministic reference digests on serial CPU, four-worker CPU, CUDA and automatic placement. Automatic chose CUDA in both cases. Arbitrary impulse callbacks still run on the host. The later [W02 comparison](#w02--standalone-and-composed-stochastic-performance) covers sustained performance. Equilibrium statistics remain unqualified.
+A fresh Git consumer ran the documented host and CUDA examples. The host example with impulses retained the digest above. Both W01 sizes matched their full deterministic reference digests on serial CPU, four-worker CPU, CUDA and automatic placement. Automatic chose CUDA in both cases. Arbitrary impulse callbacks still run on the host. The later [W02 comparison](#w02--standalone-and-composed-stochastic-performance) covers sustained performance. [W03](#w03--equilibrium-and-driven-fluctuations) addresses long-time statistics separately.
 
 #### Typed impulse laws and composed schedules
 
@@ -231,6 +231,14 @@ The host kernel can borrow a [partition grant](../src/transition.rs) for disjoin
 All 64 eligible comparisons passed V02 and V03 across eight schedules at 131,072 sites. The largest upper bounds were 1.0729 for serial CPU, 1.0885 for four CPU workers, 1.0744 for CUDA and 1.0782 for automatic placement. Each came from BAOAB with an impulse. Automatic selected CUDA throughout and competed with both native CPU modes, CUDA and a concurrent CPU/GPU split. Initialization and completion are separate in the [raw evidence](https://github.com/dingyisun0101/staged-physics/blob/78f5984792889eb42358e6a73151ad117b3ea020/docs/verification/w02-paired.json).
 
 All 1,216 measured runs and 64 warm-ups matched their provider reference digests. The largest scaled difference from the host thermal reference was 3.48 × 10⁻¹⁵. Both providers retained their previous separate-process restart digests. These results cover the specified discrete workload and grants on the tested system. They establish no long-run thermal accuracy or performance guarantee for other sizes, machines or user callbacks.
+
+#### W03 · Equilibrium and driven fluctuations
+
+The [fixed protocol](https://github.com/dingyisun0101/staged-physics/blob/f36982945d1d57761c2e96e41874999ecb46c693/verification/w03/PROTOCOL.md) covers the isolated bath, the 256-site harmonic chain at three step sizes, two stationary driven cases and three finite-time controls. The [measured fixture](https://github.com/dingyisun0101/staged-physics/tree/796e8106c13f82f0e7849e8d34836d7a2ece4d71/verification/w03) used public transitions with the same math and compute revisions as W02. It made no changes to the runtime or the stochastic contracts.
+
+All 242 [moment estimates](https://github.com/dingyisun0101/staged-physics/blob/d09bcc19de2de7b2313160c0cdbe1cf4d0d0d35a/docs/verification/w03-moments.csv) met their specified limits on host CPU and required CUDA. For the upper 128 modes, the measured velocity second moment relative to the thermal target fell from 0.99877 at h = 1/64 to 0.73591 at h = 1/2. The harmonic BAOAB predictions were 0.99974 and 0.73341. The experiment resolves the coarse-step effect. At the fine step the predicted deficit is smaller than the sampling uncertainty. Independent impulses add energy and require their own moment targets.
+
+See the [W03 report and limits](https://github.com/dingyisun0101/staged-physics/blob/d09bcc19de2de7b2313160c0cdbe1cf4d0d0d35a/docs/W03-RESULTS.md) for uncertainty, provenance and the [offline checks](https://github.com/dingyisun0101/staged-physics/blob/d09bcc19de2de7b2313160c0cdbe1cf4d0d0d35a/verification/w03/README.md). Agreement of aggregate moments across providers does not imply bitwise thermal trajectories or accuracy for other force laws.
 
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 
