@@ -9,17 +9,20 @@ This document describes the physical interface for the [staged suite architectur
 A physical quantity gives a [mathematical object](MATH-DESIGN.md) a physical role and admissibility rules. Declare only the quantities a calculation needs. Reuse axis declarations to identify corresponding entries across quantities.
 
 ```rust
-let particles = Axis::with_length(100)?;
+let model = Model::declare(Dimensionless);
+let sites = Axis::with_length(100)?;
 let components = Axis::with_length(3)?;
 
-let positions = Position::declare(&particles, &components)?;
-let velocities = Velocity::declare(&particles, &components)?;
-let masses = Mass::declare(&particles)?;
+let mut positions = Positions::declare(&model, &sites, &components)?;
+let mut velocities = Velocities::declare(&model, &sites, &components)?;
+let masses = Masses::declare(&model, &sites)?;
+let particles = ParticleFields::<_, 3>::new(&mut positions, &mut velocities, &masses)?;
+let kinetic = particles.kinetic_energy();
 ```
 
 Here positions and velocities each wrap a separate `Tensor<Real>` with the same two axes. Masses wrap a `Vector<Real>` on the particle axis. The shared axes establish correspondence. The physical roles determine which quantities a law can accept.
 
-A law declares its required inputs and their relationships. An optional collection such as `Particles` can group quantities and enforce collective invariants while preserving their underlying identities. Grouping creates no duplicate numerical state. A standalone law remains usable without a particle collection, integrator or complete simulation.
+A law declares its required inputs and their relationships. An optional collection such as [`ParticleFields`](https://github.com/dingyisun0101/staged-physics/blob/99ca57daf8034b64dce746c07f6bc41c0ea3d953/docs/PARTICLES.md#deferred-particle-fields) can group quantities and enforce collective invariants while preserving their underlying identities. Grouping creates no duplicate numerical state. A standalone law remains usable without a particle collection, integrator or complete simulation.
 
 **Check** · Evaluate a spring law from its parameters and a separation alone. Compare a calculation using independently declared quantities with the same calculation through a collection. Verify shared identities and reject an unrelated particle axis of equal length unless explicitly aligned.
 
@@ -89,6 +92,8 @@ The integrator evaluates live dependencies against each stage's state and time. 
 Discrete rules and custom methods can declare transitions directly. Compose them with generated transitions under the same ordered or simultaneous semantics. Evaluating a derivative cannot itself commit a discrete effect.
 
 The [native particle implementation](https://github.com/dingyisun0101/staged-physics/blob/3efae982f2cbde78f6caa4ddc0009cfe9e1a3e64/docs/PARTICLES.md) borrows unwrapped positions, velocities and constant masses. The same law can measure the instantaneous force or supply it at each RK4 stage. The model chooses the order of body, geometric and persistent terms. Each geometric term uses that stage's positions and visits pairs in logical order. Each persistent term traverses a checked view of active lifetimes in ascending ID order, using their individual images. Resolve the [boundary](#p07--give-each-persistent-connection-its-own-identity) and [optional impulses](#p12--apply-optional-impulses-at-connection-changes) only on the weighted endpoint.
+
+The deferred host API checks the ordered particle and component axes once when grouping the fields. `particles.dynamics(&mut time, law).integrate(RungeKutta4, step)?` proposes positions, velocities and physical time together. A subsequent boundary reads the advanced clock. If that boundary fails, the whole step rolls back. The callback form currently supports prescribed RK4 on the host.
 
 **Check** · Prepare two integration methods for the same dynamics. Compare each with its own reference for a velocity-dependent force. Verify the intermediate stage inputs and that a discrete effect ordered after integration runs once per completed transition.
 
