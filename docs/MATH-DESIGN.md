@@ -1,6 +1,6 @@
 # staged-math design
 
-This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M08 cover axes, mathematical roles, rank, spatial geometry and pair relationships. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
+This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M09 cover axes, mathematical roles, rank, spatial geometry, pair relationships and matching. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
 
 ## Implementation status
 
@@ -241,3 +241,11 @@ The [standalone search](https://github.com/dingyisun0101/staged-math/blob/42e4d1
 The direct scan and indexed search both visit increasing logical pairs with the lower index first. The reverse follows immediately in directed mode. The index sorts a copy of the first coordinate with each point's logical index and keeps one row of candidate indices. Rebuilding after motion reuses those two buffers. Crowding on the projection axis can still leave every pair to check.
 
 **Check** · Compare both modes and searches against an integer all-pairs reference after motion. Check a periodic corner, overlapping search intervals, coincident points, a half-period tie, and radii immediately above and below a distance. Verify that indices, iteration order and displacement direction survive the internal sort.
+
+### M09 · Match ranked pairs under degree limits
+
+The [standalone matcher](https://github.com/dingyisun0101/staged-math/blob/7382bdade8c8da084366832531f9e286f38ab932/docs/CONTRACT.md#ranked-pair-matching) takes an explicit objective, a degree bound per vertex and pair occurrences in preference order. It returns one decision per occurrence. Equal endpoint keys can occur several times. Incident bounds apply to both endpoints. Directed pairs also consume outgoing capacity at the source and incoming capacity at the target.
+
+Priority selection accepts each occurrence that still fits. Maximum cardinality maximizes the number accepted. Among equally large solutions the first differing rank wins by inclusion. Both rules preserve the ranking that the [physical model](PHYSICS-DESIGN.md#p09--choose-how-new-connections-compete) supplies. The native implementation reuses linear scratch. Exact matching can require repeated searches, so a performance estimate must distinguish the two objectives.
+
+**Check** · Compare the complete decision masks with [independent subset enumeration](https://github.com/dingyisun0101/staged-math/blob/7382bdade8c8da084366832531f9e286f38ab932/tests/matching.rs). Include odd cycles, combined directional limits, repeated keys and a case where two free sites on the same vertex allow one pair to be replaced by two.

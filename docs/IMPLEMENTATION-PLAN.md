@@ -353,9 +353,11 @@ The [direction checks](https://github.com/dingyisun0101/staged-physics/blob/c2f9
 
 The [shared capacity checks](https://github.com/dingyisun0101/staged-physics/blob/235ea3cd03f301aeb65defda7ecc305832617391/verification/w04/README.md#shared-capacity) enumerate all 64 directed subsets on three particles under 27 assignments of limits. For all three counting rules, forward and reversed traversal agree with independent endpoint counts. A rejected proposal preserves the preceding archive. Separate runs demonstrate retention and replacement under a common plan. A standalone physics consumer ran the capacity example without compute.
 
-The [P08 constraint](PHYSICS-DESIGN.md#p08--allow-connections-to-compete-for-shared-capacity) validates a supplied set. The choice between competing feasible subsets remains open.
+[P08](PHYSICS-DESIGN.md#p08--allow-connections-to-compete-for-shared-capacity) validates a supplied set. [P09](PHYSICS-DESIGN.md#p09--choose-how-new-connections-compete) lets the model select new events by priority or maximum cardinality. The [native math checks](https://github.com/dingyisun0101/staged-math/blob/7382bdade8c8da084366832531f9e286f38ab932/tests/matching.rs) compare both masks against independent subset enumeration across all 1,024 undirected graphs on five vertices and all 19,683 assignments of incident, incoming and outgoing bounds from zero to two on a directed triangle.
 
-The native index uses caller-owned scratch. Integrating that workspace with a prepared compute grant, the full particle collection and workload law, GPU execution and sustained performance remain open.
+The [physics selection checks](https://github.com/dingyisun0101/staged-physics/blob/eee9d61eea615e8f366f89e43967a0199547e94b/verification/w04/README.md#formation-selection) reproduce the same IDs and archive bytes after reversing discovery order at restart. With BC ranked first, priority selects BC and maximum cardinality selects AB and CD. Failure to issue a second ID leaves the preceding archive intact. A fresh consumer ran the documented example with physics and math alone, then repeated it offline with locked dependencies.
+
+The native index and selector use caller-owned scratch. Integrating the workspaces with a prepared compute grant, the full particle collection and workload law, GPU execution and sustained performance remain open.
 
 ## Validation before expansion
 

@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P08 cover interactions, evolution, step acceptance, connection identity and shared limits. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P09 cover interactions, evolution, step acceptance, connection identity, shared limits and formation selection. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
 
 ## Declaring physical state
 
@@ -134,3 +134,14 @@ Check the proposed active set for each shared resource. Include every surviving 
 Eligibility, feasibility and selection have different roles. The law identifies eligible candidates. The limits determine which subsets can coexist. When more than one subset is feasible, the rule selecting a subset is a physical choice. Candidate traversal, worker scheduling and available storage cannot silently make it. Assign new IDs only to accepted formations. Publish the selected set and resulting ID state together.
 
 **Check** · With unit limits on A, B, C and D, the eligible connections AB, BC and CD cannot coexist. BC alone and the pair AB plus CD are both feasible. Verify the same feasibility under permutations. Reject an overfull proposal without consuming an ID, changing an existing connection or altering the checkpoint.
+
+### P09 · Choose how new connections compete
+
+The [model declares the rule](https://github.com/dingyisun0101/staged-physics/blob/eee9d61eea615e8f366f89e43967a0199547e94b/docs/CONNECTIONS.md#selecting-new-connections) for each set of competing formation events. Determine breakage, reserve the survivors' sites and rank eligible new events by decreasing priority, then increasing event key. Keys are unique within a selection and independent of discovery order. The key identifies a proposal before a connection ID exists. Separate proposals on the same pair need distinct keys.
+
+- **Priority** accepts each event that fits at its turn. Higher priority can leave fewer connections.
+- **Maximum cardinality** forms as many new connections as possible. Between equally large solutions, prefer the one containing the first event at which they differ.
+
+[Matching](MATH-DESIGN.md#m09--match-ranked-pairs-under-degree-limits) uses the remaining limits. Neither rule can evict survivors. The execution planner must preserve the objective and tie order. Include both in the model revision for restart. Only accepted formations receive new IDs. Publish them together with retirements, survivors, the updated issue state and motion.
+
+**Check** · Start with BC and one site per particle. Its survival blocks AB and CD. After BC retires, let AB, BC and CD compete with BC ranked first. Priority selects BC with a new ID. Maximum cardinality selects AB and CD. Restart before the competition, reverse proposal order and compare complete checkpoint bytes. Reject an attempt to restore under a different objective.
