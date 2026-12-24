@@ -95,6 +95,8 @@ The [native particle implementation](https://github.com/dingyisun0101/staged-phy
 
 The deferred host API checks the ordered particle and component axes once when grouping the fields. `particles.dynamics(&mut time, law).integrate(RungeKutta4, step)?` proposes positions, velocities and physical time together. A subsequent boundary reads the advanced clock. If that boundary fails, the whole step rolls back. The callback form currently supports prescribed RK4 on the host.
 
+A [typed radial interaction](https://github.com/dingyisun0101/staged-physics/blob/9c5b6621a19f668ea6e1fef4527ca56bf14c53c5/docs/PARTICLES.md#radial-interactions) declares a balanced pair force through a coefficient of distance and an inclusive radius. Use `particles.radial_dynamics(&mut time, law).integrate(RungeKutta4, step)?` to expose it to both host and device preparation. The zero-rest-length spring is the constant coefficient $-k$. This provider handles a single radial interaction and kinetic energy. Custom callbacks and connection events retain their existing host semantics.
+
 **Check** · Prepare two integration methods for the same dynamics. Compare each with its own reference for a velocity-dependent force. Verify the intermediate stage inputs and that a discrete effect ordered after integration runs once per completed transition.
 
 ### P06 · Support prescribed and adaptive steps

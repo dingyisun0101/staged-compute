@@ -232,6 +232,8 @@ The [standalone binary64 operation](https://github.com/dingyisun0101/staged-math
 
 Math also exposes [displacement to an explicit image](https://github.com/dingyisun0101/staged-math/blob/c44e24472444927dcf11ab0b7f44624041d58af8/docs/CONTRACT.md#following-a-particular-image). For endpoints $a,b$ and signed image $n$, evaluate $b-a+nL$ componentwise. If the stored endpoints wrap by $c_a,c_b$ periods, the corresponding image becomes $n+c_b-c_a$. The operations are pure. The caller supplies the signed crossings, including crossings of multiple periods in one step. The [interaction law](PHYSICS-DESIGN.md#p07--give-each-persistent-connection-its-own-identity) determines which image to use and when to publish its state.
 
+The [CUDA displacement implementation](https://github.com/dingyisun0101/staged-math/blob/c9111fd5914235939996c6c072002880093d0ec3/src/geometry.cu) accepts validated side lengths in component order or open space. It preserves the sign at half a period and checks the low part of a rounded subtraction before choosing an image. It handles nearest geometric neighbors only. Persistent image history remains model state.
+
 **Check** · Compare open and periodic displacements for the same coordinates. Reverse the endpoints and translate them independently by whole periods. The [native checks](https://github.com/dingyisun0101/staged-math/blob/c44e24472444927dcf11ab0b7f44624041d58af8/tests/geometry.rs) include integer image enumeration, half-period ties, gaps near the precision limit and out-of-range data. For each candidate search, compare membership and forces with an independent all-pairs reference, including interactions across faces and corners.
 
 ### M08 · Declare unordered or directed pairs
