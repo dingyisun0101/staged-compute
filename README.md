@@ -4,7 +4,7 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 ```toml
 [dependencies]
-staged-compute = "0.3.0"
+staged-compute = "0.3.1"
 ```
 
 Upgrading from 0.2.0 requires changes to the API and feature selection. See the [release notes](CHANGELOG.md).

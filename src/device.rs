@@ -171,6 +171,18 @@ pub(crate) enum GpuCost {
     Profile(CostProfile),
 }
 
+/// An external reservation. Do not expose the owner's contents in debug dumps.
+#[derive(Clone)]
+pub(crate) struct ResourceGuard(std::sync::Arc<dyn Send + Sync>);
+
+impl std::fmt::Debug for ResourceGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResourceGuard")
+            .field("owners", &std::sync::Arc::strong_count(&self.0))
+            .finish()
+    }
+}
+
 /// Grants host execution and optional device and memory resources.
 #[derive(Clone, Debug, Default)]
 pub struct ExecutionContext {
@@ -183,12 +195,24 @@ pub struct ExecutionContext {
     #[cfg(feature = "parallel")]
     pub(crate) cpu_profiles: Option<crate::profile::CpuProfiles>,
     pub(crate) limit: Option<usize>,
+    // Drop guards after the context's resource owners, including its pool.
+    pub(crate) guards: Vec<ResourceGuard>,
 }
 
 impl ExecutionContext {
     /// Start with automatic placement.
     pub fn declare() -> Self {
         Self::default()
+    }
+
+    /// Retain a host reservation across this context and every derived plan.
+    ///
+    /// Guards accumulate. Cloning a context or plan shares the reservation.
+    /// This does not configure limits, start workers or acquire new capacity.
+    #[must_use]
+    pub fn with_resource_guard(mut self, guard: std::sync::Arc<dyn Send + Sync>) -> Self {
+        self.guards.push(ResourceGuard(guard));
+        self
     }
 
     /// Enable bounded setup trials when comparable estimates are missing.

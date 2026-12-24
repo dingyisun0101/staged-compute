@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.3.1 · 2026-12-24
+
+Hosts can attach a shared reservation with `ExecutionContext::with_resource_guard`.
+The context, prepared plans, runs and local checkpoints retain it through the last
+resource owner. Exported bytes remain independent. Existing programs require no
+changes.
+
 ## 0.3.0 · 2026-12-24
 
 This breaking release replaces the earlier execution interface with typed fields, scoped transitions and reusable plans. Declare operations on fields, prepare once, bind each run through `Inputs` and use `observe` for completed results.

@@ -331,3 +331,13 @@ The numerical identity must cover parameters and numerical conventions opaque to
 The [directional tests](../tests/migration.rs) exercise both directions, a delayed numerical difference, altered read-only inputs, incorrect source identity, incompatible sampling and damaged evidence. A finite replay supports the tested boundaries. It cannot establish equality for every trajectory or environment. Live observables and statistical quality need separate evidence. Use trusted reference data and verify its provenance.
 
 See the [executable example](../src/lib.rs), [consumer](../tests/consumer/src/main.rs) and [acceptance checks](../tests/consumer/src/tests.rs).
+
+## External resource lifetime
+
+An execution host can call `ExecutionContext::with_resource_guard` with a
+shared, thread-safe owner of its reservation. The context and plans prepared
+from it retain that owner. Clones, runs, local checkpoints and portable schemas
+retain the same admission through the plan. Attaching another guard preserves
+earlier guards. Exported bytes do not retain live objects. Guard lifetime
+provides ownership only. The caller must configure matching device and worker
+limits and synchronize operations. The executor does not acquire new capacity.

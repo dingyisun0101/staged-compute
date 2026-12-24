@@ -215,6 +215,7 @@ impl Program {
                 data.pool = context.pool.clone();
             }
         }
+        data.guards.clone_from(&context.guards);
         Ok(Plan {
             inner: Arc::new(data),
         })
@@ -313,6 +314,8 @@ pub(crate) struct Prepared {
     pub(crate) exchange: Option<crate::HostExchange>,
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<Arc<rayon::ThreadPool>>,
+    // Last so pool and provider resources are dropped before admission.
+    guards: Vec<crate::device::ResourceGuard>,
 }
 
 /// Storage required by a host candidate before device selection. An

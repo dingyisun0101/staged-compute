@@ -126,7 +126,6 @@ impl Plan {
 
 /// One independent execution. Published fields and private output buffers never alias.
 pub struct Run {
-    pub(crate) plan: Plan,
     pub(crate) resident: Option<Box<dyn crate::provider::Resident>>,
     // In instruction order, skipping stateless kernels. Not checkpoint state.
     local: Vec<Local>,
@@ -136,6 +135,8 @@ pub struct Run {
     pub(crate) buffers: Vec<Buffer>,
     pub(crate) initial: Vec<Snapshot>,
     completed: u64,
+    // The plan retains admission through resident and buffer destruction.
+    pub(crate) plan: Plan,
 }
 
 impl Run {
@@ -309,10 +310,10 @@ impl Run {
 
 /// An independent in-memory snapshot tied to one preparation and its clones.
 pub struct Checkpoint {
-    pub(crate) plan: Plan,
     pub(crate) fields: Vec<Buffer>,
     pub(crate) initial: Vec<Snapshot>,
     pub(crate) completed: u64,
+    pub(crate) plan: Plan,
 }
 
 impl Checkpoint {
