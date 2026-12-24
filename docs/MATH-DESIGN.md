@@ -1,6 +1,6 @@
 # staged-math design
 
-This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M06 cover axes, mathematical roles and rank. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
+This document describes the proposed mathematical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). M01–M03 cover evaluation, domains and conversions. M04–M07 cover axes, mathematical roles, rank and spatial geometry. The Rust sketches illustrate the contract. The acceptance checks apply to the future implementation.
 
 ## Implementation status
 
@@ -221,3 +221,11 @@ let positions = Tensor::<Real>::declare([&particles, &timesteps, &components])?;
 Vector construction requires rank one. Matrix construction requires rank two. General tensor operations validate rank during construction or preparation, as soon as the required structure is available. Under [C03](COMPUTE-DESIGN.md), preparation fixes rank and extents for the plan. The planner can specialize kernels using those facts without repeating rank checks inside numerical loops.
 
 **Check** · Declare rank-two and rank-three tensors with the same Rust type. Reject a matrix view of the rank-three tensor. Verify that a prepared plan rejects a rank change even when the element count stays constant.
+
+### M07 · Separate spatial geometry from pair search
+
+Use the same geometry to compute pair displacements during candidate filtering and force evaluation. Open space uses the direct difference. For geometric neighborhoods in an axis-aligned periodic box, take the nearest image separately on each axis. This query preserves the underlying coordinates. The physical model owns its interaction range, selection rules and any persistent image history.
+
+The [standalone binary64 operation](https://github.com/dingyisun0101/staged-math/blob/6a6d37d1aefc5e07c50124aac409a95bf4133a42/docs/CONTRACT.md#open-and-periodic-space) takes a pair of points with one coordinate per spatial component. For positions on particle and component axes, the number of coordinates is the component extent. The position tensor can have rank two in any spatial dimension. At exactly half a period, retain the direction between representatives in $(-L/2,L/2]$ so reversing the endpoints reverses any nonzero displacement.
+
+**Check** · Compare open and periodic displacements for the same coordinates. Reverse the endpoints and translate them independently by whole periods. The [native checks](https://github.com/dingyisun0101/staged-math/blob/6a6d37d1aefc5e07c50124aac409a95bf4133a42/tests/geometry.rs) include integer image enumeration, half-period ties, gaps near the precision limit and out-of-range data. For each candidate search, compare membership and forces with an independent all-pairs reference, including interactions across faces and corners.

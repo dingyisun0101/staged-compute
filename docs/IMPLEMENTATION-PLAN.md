@@ -318,6 +318,8 @@ The next workload exercises changing interaction partners and irregular access a
 | Physics | Define the interaction law, physical eligibility and which quantities evolve. Evaluate position-dependent interactions against the state required by the integration stage. |
 | Compute | Prepare the dependencies and manage per-run storage within the grant. Keep unpublished work private and account for recurring search and transfer costs. |
 
+**Space** · W04 supports [open and periodic geometry](MATH-DESIGN.md#m07--separate-spatial-geometry-from-pair-search). For geometric interactions use the direct displacement in open space and the nearest image in an axis-aligned periodic box. A wraparound neighbor may be across several faces at once. Search implementations must find these pairs without duplicating their contributions or changing authoritative positions.
+
 The [legacy cell traversal](https://github.com/dingyisun0101/staged-math/blob/3cb112a8d66dfeb47b70d08988c329ddb9564097/legacy/src/structure/spatial/native.rs) supplies unordered candidates from nearby cells. It is a reuse candidate. Its cell boundaries, clipping and traversal order do not define the physical model.
 
 W04 covers both kinds of interaction.
@@ -339,7 +341,9 @@ This fixture uses a checked counter and orders accepted formations by explicit e
 
 The [boundary checks](https://github.com/dingyisun0101/staged-physics/blob/c1e4bd3a96901eefa146dc9426ffd30471b85c20/verification/w04/README.md#connection-timing) exercise two springs in one relative coordinate. A brief encounter changes the motion at intermediate RK4 stages without issuing an ID. In the second case the final stage and the integrated endpoint give different formation and breakage decisions. Ordinary stepping, a batch and a restart agree on the endpoint decisions. A failed formation also discards the proposed motion.
 
-These host fixtures check the discrete contract on a fixed pair. Pair discovery, the workload law, the particle interface and provider performance remain open.
+The [three-particle geometry check](https://github.com/dingyisun0101/staged-physics/blob/b0fd8be564bde5a50e6592cc85e4e65b730bf9dd/verification/w04/README.md#open-and-periodic-geometry) uses one prepared host program. At the initial positions only the periodic measurement finds a neighboring pair across a corner. After the first step both measurements find a different partner. Membership and both force components agree with the expected values at four boundaries. A fresh consumer using only the [physics crate](https://github.com/dingyisun0101/staged-physics/tree/b0fd8be564bde5a50e6592cc85e4e65b730bf9dd) directly reproduced the corner displacement and force without a compute dependency.
+
+The geometric test visits all three pairs directly. Spatial indexing, periodic displacement for persistent connections, the workload law, the particle interface and sustained performance remain open.
 
 ## Validation before expansion
 
