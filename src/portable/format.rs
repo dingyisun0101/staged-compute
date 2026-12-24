@@ -124,6 +124,7 @@ impl CheckpointSchema {
                 match migration.map_or(op.device(), |(_, device, _)| device) {
                     crate::Cpu => b'C',
                     crate::Gpu => b'G',
+                    crate::Mixed => b'M',
                 },
             );
             name(&mut out, op.name())?;

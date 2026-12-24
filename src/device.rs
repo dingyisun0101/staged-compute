@@ -9,6 +9,8 @@ pub enum Device {
     Cpu,
     /// A GPU provider is required to honor this choice.
     Gpu,
+    /// A single prepared block with recurring numerical work on both CPU and GPU.
+    Mixed,
 }
 
 /// A placement request. Automatic selection preserves inherited requirements and preferences.
@@ -73,6 +75,10 @@ pub enum Reason {
     RequiredBy(Scope),
     /// The grant or program lacks a compatible GPU implementation.
     NoGpuProvider,
+    /// A mixed provider needs explicit transfer and synchronization estimates.
+    MissingTransferCost,
+    /// The available implementation uses another placement class.
+    IncompatiblePlacement,
 }
 
 /// A preference the plan could not honor for one instruction.
@@ -95,11 +101,11 @@ pub struct Fallback {
 pub struct Projection {
     /// CPU cost for each element.
     pub cpu_ps: u64,
-    /// GPU cost for each element.
+    /// Resident block cost per element, including any CPU work in a mixed block.
     pub gpu_ps: u64,
     /// CPU fixed dispatch and observation cost per step.
     pub cpu_fixed_ns: u64,
-    /// GPU fixed dispatch, synchronization and observation cost per step.
+    /// Fixed resident costs per step. Exclude traffic priced by [TransferCost].
     pub gpu_fixed_ns: u64,
 }
 
@@ -118,11 +124,53 @@ impl Projection {
     }
 }
 
+/// Recurring traffic of a mixed block, per completed logical step.
+/// Use upper bounds when occupancy determines the actual transfer length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostExchange {
+    /// Bytes copied from the device to host.
+    pub download_bytes: usize,
+    /// Bytes copied from host to the device.
+    pub upload_bytes: usize,
+    /// Host waits for device work, including transfer completion.
+    pub synchronizations: usize,
+}
+
+/// Charge a mixed provider for each direction and every synchronization.
+/// Include host solver work in the provider's ordinary [Projection] terms.
+#[derive(Clone, Copy, Debug)]
+pub struct TransferCost {
+    /// Picoseconds per device-to-host byte.
+    pub download_ps: u64,
+    /// Picoseconds per host-to-device byte.
+    pub upload_ps: u64,
+    /// Nanoseconds per synchronization.
+    pub sync_ns: u64,
+}
+
+impl TransferCost {
+    fn charge(self, exchange: HostExchange, base: u128) -> Result<u128> {
+        let parts = [
+            (exchange.download_bytes, u128::from(self.download_ps)),
+            (exchange.upload_bytes, u128::from(self.upload_ps)),
+            (exchange.synchronizations, u128::from(self.sync_ns) * 1000),
+        ];
+        parts.into_iter().try_fold(base, |total, (count, rate)| {
+            u128::try_from(count)
+                .ok()
+                .and_then(|n| n.checked_mul(rate))
+                .and_then(|cost| total.checked_add(cost))
+                .ok_or(Error::SizeOverflow)
+        })
+    }
+}
+
 /// Grants host execution and optional device and memory resources.
 #[derive(Clone, Debug, Default)]
 pub struct ExecutionContext {
     policies: Policies,
     pub(crate) gpu: Option<Projection>,
+    transfer: Option<TransferCost>,
     pub(crate) calibration: Option<crate::Calibration>,
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<std::sync::Arc<rayon::ThreadPool>>,
@@ -174,6 +222,15 @@ impl ExecutionContext {
         self
     }
 
+    /// Price recurring exchanges for mixed providers. A GPU grant is also
+    /// necessary. Pure GPU implementations do not incur this additional charge.
+    #[must_use]
+    pub fn with_transfer_cost(mut self, cost: TransferCost) -> Self {
+        self.changed_grant();
+        self.transfer = Some(cost);
+        self
+    }
+
     /// Grant a resident worker pool shared by plans using this context.
     #[cfg(feature = "parallel")]
     pub fn cpu_workers(mut self, count: std::num::NonZeroUsize) -> Result<Self> {
@@ -208,6 +265,11 @@ impl ExecutionContext {
                     .iter()
                     .flat_map(|(name, local)| local.scoped(Scope::Operation(name))),
             );
+        let placement = if candidate.is_some_and(|c| c.exchange.is_some()) {
+            Mixed
+        } else {
+            Gpu
+        };
         let mut required = None;
         let mut preferred = None;
         for (scope, selection) in policies.clone() {
@@ -222,16 +284,34 @@ impl ExecutionContext {
                     None => required = Some((scope, device)),
                     _ => {}
                 },
-                Preferred(device) => preferred = Some((scope, device)),
+                Preferred(device) if device == Cpu || device == placement => {
+                    preferred = Some((scope, device));
+                }
+                Preferred(_) => {}
                 Automatic => {}
             }
         }
         let mut chosen = Cpu;
         let mut reason = Reason::NoGpuProvider;
+        let priced = placement != Mixed || self.transfer.is_some();
+        if let Some((scope, device)) = required
+            && device != Cpu
+            && (device != placement || !priced || self.gpu.is_none() || candidate.is_none())
+        {
+            return Err(Error::DeviceUnavailable { scope, device });
+        }
         if let Some((scope, Cpu)) = required {
             reason = Reason::RequiredBy(scope);
+        } else if !priced {
+            reason = Reason::MissingTransferCost;
         } else if let (Some(cost), Some(gpu)) = (self.gpu, candidate) {
-            let [cpu_ps, gpu_ps] = cost.costs(gpu.len)?;
+            let [cpu_ps, mut gpu_ps] = cost.costs(gpu.len)?;
+            if let Some(exchange) = gpu.exchange {
+                gpu_ps = self
+                    .transfer
+                    .expect("priced provider")
+                    .charge(exchange, gpu_ps)?;
+            }
             data.projection = Some([cpu_ps, gpu_ps]);
             // Inputs and retained snapshots are common. Each provider pays
             // only for its own workspaces, before comparing preferences and costs.
@@ -251,7 +331,7 @@ impl ExecutionContext {
             } else if !fits(host_bytes)
                 || required
                     .or(preferred)
-                    .map_or(gpu_ps < cpu_ps, |(_, d)| d == Gpu)
+                    .map_or(gpu_ps < cpu_ps, |(_, d)| d == placement)
             {
                 if !fits(host_bytes) {
                     reason = Reason::MemoryLimit;
@@ -261,7 +341,8 @@ impl ExecutionContext {
                         data.factory = Some(factory);
                         data.provider = Some(gpu.name);
                         data.bytes = gpu_bytes.ok_or(Error::SizeOverflow)?;
-                        chosen = Gpu;
+                        data.exchange = gpu.exchange;
+                        chosen = placement;
                     }
                     Err(e) if required.is_some() || !fits(host_bytes) => return Err(e),
                     Err(_) => reason = Reason::PreparationFailed,
@@ -269,10 +350,8 @@ impl ExecutionContext {
             } else if let Some((s, _)) = preferred {
                 reason = Reason::PreferredBy(s);
             }
-        } else if let Some((scope, Gpu)) = required {
-            return Err(Error::DeviceUnavailable { scope, device: Gpu });
         }
-        if chosen == Gpu && (required.is_some() || reason != Reason::MemoryLimit) {
+        if chosen != Cpu && (required.is_some() || reason != Reason::MemoryLimit) {
             reason = if let Some((s, _)) = required {
                 Reason::RequiredBy(s)
             } else {
@@ -290,7 +369,15 @@ impl ExecutionContext {
                     },
                     scope,
                     requested,
-                    reason,
+                    reason: if requested != Cpu
+                        && requested != placement
+                        && candidate.is_some()
+                        && required.is_none()
+                    {
+                        Reason::IncompatiblePlacement
+                    } else {
+                        reason
+                    },
                 });
             }
         }

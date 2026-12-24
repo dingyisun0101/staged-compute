@@ -86,6 +86,16 @@ A selected provider prepares code once. At instantiation and restore, `DeviceInp
 
 `grant_gpu(projection)` enables eligible implementations. Compare the projected cost per step for the whole block using item count times each device's rate plus its fixed cost. Supply calibrated rates for the granted resources and amortize recurring observation, synchronization and transfer costs at the intended cadence. CPU wins a tie. Inspect `projected_costs()`, `provider()` and the device of each instruction. The provider prepares code once per plan. Runs own their own buffers. Device allocation errors at instantiation are returned to the caller.
 
+### Mixed placement
+
+A [resident block](../src/provider.rs) that performs numerical work on both processors declares `with_host_exchange(HostExchange { download_bytes, upload_bytes, synchronizations })`. Declare per-step upper bounds for variable traffic. Include device data, host scratch and transfer buffers in the block's storage grant. Compute records `Mixed` on every instruction of this indivisible block. Plain GPU orchestration and observation readback remain GPU execution. A numerical decision on the CPU, such as maximum-cardinality matching between GPU steps, requires mixed placement.
+
+Supply a GPU grant and `with_transfer_cost(TransferCost { download_ps, upload_ps, sync_ns })` for mixed execution. The ordinary GPU projection terms for this block include both processors' work and scheduled observations. Add the two byte counts times their respective picoseconds per byte and the number of waits times `1000 * sync_ns` exactly once. Without transfer estimates a mixed block is ineligible. The plan reports the chosen block's `host_exchange()` and both complete step estimates in `projected_costs()` when compared.
+
+`Automatic` compares a feasible resident offer against the host, favoring the host on a tie. A program can currently offer one resident implementation. `Required(Cpu)`, `Required(Gpu)` and `Required(Mixed)` each admit only their own class, including at operation scope. An unmet preference is visible in `fallbacks()`. The [placement tests](../tests/mixed.rs) use synthetic estimates. Neither a low transfer price nor a failed pure GPU request authorizes a change in model semantics.
+
+A failed mixed batch invalidates its private state exactly like a GPU batch. A checkpoint records the actual block class (`M` for mixed) and provider. Restoration rebuilds private state from the logical fields. Moving across placements requires the same explicit bitwise migration checks as other provider changes.
+
 | Call | Ownership |
 | --- | --- |
 | `plan.instantiate(&inputs)` | Copy each needed binding into the run. The collection stays usable. |

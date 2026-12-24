@@ -57,9 +57,10 @@ pub use alternatives::{Assessment, Resolution};
 pub use calibration::{Calibration, CalibrationReport, CostSource, Fixture};
 pub use device::{
     Device,
-    Device::{Cpu, Gpu},
-    ExecutionContext, Fallback, Projection, Reason, Scope, Selection,
+    Device::{Cpu, Gpu, Mixed},
+    ExecutionContext, Fallback, HostExchange, Projection, Reason, Scope, Selection,
     Selection::{Automatic, Preferred, Required},
+    TransferCost,
 };
 pub use error::{Error, Result};
 pub use field::{Element, Field, Inputs, Source};

@@ -37,7 +37,7 @@ impl CheckpointSchema {
     /// Declare exact continuation semantics for this complete schema.
     /// The numerical identity must cover immutable model parameters,
     /// precision, arithmetic conventions and the supported environment.
-    /// Current migrations require one device class for the entire plan.
+    /// A mixed block has one placement class across the entire plan.
     pub fn bitwise_migration(
         &self,
         numerical: &str,

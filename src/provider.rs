@@ -71,6 +71,7 @@ pub struct DeviceBindings<B: DeviceBlock> {
     name: &'static str,
     items: usize,
     bytes: usize,
+    exchange: Option<crate::HostExchange>,
     fields: Vec<Arc<Descriptor>>,
     reads: Vec<Option<Readback<B>>>,
     contracts: Vec<(Id, Vec<Id>)>,
@@ -86,11 +87,21 @@ impl<B: DeviceBlock> DeviceBindings<B> {
             name,
             items,
             bytes,
+            exchange: None,
             fields: Vec::new(),
             reads: Vec::new(),
             contracts: Vec::new(),
             reductions: Vec::new(),
         }
+    }
+
+    /// Mark recurring host computation inside a resident implementation.
+    /// Include host scratch and transfer buffers in the declared storage.
+    /// Every operation in this block must allow mixed execution.
+    #[must_use]
+    pub fn with_host_exchange(mut self, exchange: crate::HostExchange) -> Self {
+        self.exchange = Some(exchange);
+        self
     }
 
     /// Register an immutable input. Its original binding remains authoritative.
@@ -232,6 +243,7 @@ impl<B: DeviceBlock> DeviceBindings<B> {
         Ok(Candidate {
             name: self.name,
             len: self.items,
+            exchange: self.exchange,
             bytes: self.bytes,
             contracts: self.contracts,
             prepare: Box::new(build),
@@ -270,6 +282,7 @@ type Prepare = dyn Fn(&Prepared) -> Result<Arc<Factory>> + Send + Sync;
 pub(crate) struct Candidate {
     pub(crate) name: &'static str,
     pub(crate) len: usize,
+    pub(crate) exchange: Option<crate::HostExchange>,
     pub(crate) bytes: usize,
     contracts: Vec<(Id, Vec<Id>)>,
     pub(crate) prepare: Box<Prepare>,

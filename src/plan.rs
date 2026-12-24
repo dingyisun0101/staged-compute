@@ -281,6 +281,7 @@ pub(crate) struct Prepared {
     pub(crate) factory: Option<Arc<crate::provider::Factory>>,
     pub(crate) provider: Option<&'static str>,
     pub(crate) projection: Option<[u128; 2]>,
+    pub(crate) exchange: Option<crate::HostExchange>,
     #[cfg(feature = "parallel")]
     pub(crate) pool: Option<Arc<rayon::ThreadPool>>,
 }
@@ -469,7 +470,11 @@ impl Plan {
         }
         self.inner.provider.unwrap_or("host")
     }
-    /// Projected [CPU, GPU] picoseconds per step when compared.
+    /// Per-step exchange budget of the selected mixed block.
+    pub fn host_exchange(&self) -> Option<crate::HostExchange> {
+        self.inner.exchange
+    }
+    /// Projected CPU and resident picoseconds per step, including any mixed traffic.
     pub fn projected_costs(&self) -> Option<[u128; 2]> {
         self.inner.projection
     }
