@@ -1,6 +1,6 @@
 # Standalone compute contract
 
-This page covers the host executor and typed resident block interface on `codex/refactor`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
+This page covers the host executor and typed resident block interface in `staged-compute 0.3`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
 
 ## Declare data and operations
 

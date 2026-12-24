@@ -4,7 +4,7 @@ Phase 2 translates the [suite architecture](STAGED-SUITE-ARCHITECTURE.md) into i
 
 ## Refactor status
 
-The three independent crates implement the data-facing path from typed declarations through preparation, repeated execution, observation and restart. The [compute contract](CONTRACT.md), [math contract](https://github.com/dingyisun0101/staged-math/blob/4ebcf8abeec0cd601b5ce8f8b25952c04c9c6faf/docs/CONTRACT.md) and [physics contract](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/CONTRACT.md) describe the implemented surface. The branches remain unpublished.
+The three independent crates implement the data-facing path from typed declarations through preparation, repeated execution, observation and restart. The [compute contract](CONTRACT.md), [math contract](https://github.com/dingyisun0101/staged-math/blob/4ebcf8abeec0cd601b5ce8f8b25952c04c9c6faf/docs/CONTRACT.md) and [physics contract](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/CONTRACT.md) describe the implemented surface. The first registry versions of this implementation are `staged-compute 0.3.0`, `staged-math 0.4.0` and `staged-physics 0.2.0`.
 
 | Workload | Recorded evidence | Scope |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ These results apply to the revisions, grants and reference implementations in ea
 
 ## Repository and crate structure
 
-The isolated `codex/refactor` worktrees start from the committed revisions below. The original checkouts retain their local edits.
+The rewrite started in isolated worktrees at the revisions below. Each repository preserves that starting point under the tag `legacy/pre-refactor`. The release line is `main`.
 
 | Repository | Branch point |
 | --- | --- |
@@ -39,13 +39,13 @@ Each library owns its public API, Cargo manifest, documentation, examples, tests
 
 ### R02 · Isolate the rewrite in each repository
 
-Use a separate Git worktree on `codex/refactor` in each existing repository. Each branch has its own history and upstream. Record the exact starting revisions so the three source trees and their historical fixtures can be recovered together. Leave existing working directories and their uncommitted changes in place.
+The three `codex/refactor` histories fast-forwarded into their respective `main` branches. The original working directories retain their local edits at the same commits. The previous registry sources are tagged `v0.2.0` in compute, `v0.3.0` in math and `v0.1.0` in physics. These release tags differ from the starting points of the rewrite.
 
 Build the new contracts first. Bring over optimized routines selectively under T10, retaining attribution, source revisions and independent checks. Preserve the legacy releases and their verification evidence. Before promoting a qualified rewrite to a default branch, preserve the legacy revision with a permanent tag.
 
 The committed legacy [physics tree](https://github.com/dingyisun0101/staged-physics/tree/90703681de200e04fce7d039f77a79d0194b061f) pins [math](https://github.com/dingyisun0101/staged-math/tree/bee204c9946d732e0f8b1ce9cdf5b8a8020ad08a), which pins [compute](https://github.com/dingyisun0101/staged-compute/tree/90f6bb99d2b7d3a433ca5fc582f73a9fc490deba). This set of revisions provides a reproducible source reference for evaluating reuse candidates. The rewrite must establish its own correctness and performance evidence.
 
-**Check** · Verify the worktree path, branch, starting revision and upstream for each repository. Check that the original worktrees retain their branches and local changes. Confirm that each new build is independent of the legacy runtime.
+**Check** · Verify the release worktree, default branch, starting tag and upstream for each repository. Check that the original worktrees retain their commits and local changes. Confirm that each new build is independent of the legacy runtime.
 
 ### R03 · Expose one public crate per library
 

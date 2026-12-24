@@ -1,0 +1,9 @@
+# Release notes
+
+## 0.3.0 · 2026-12-24
+
+This breaking release replaces the earlier execution interface with typed fields, scoped transitions and reusable plans. Declare operations on fields, prepare once, bind each run through `Inputs` and use `observe` for completed results.
+
+- The default host build has no third-party dependencies. Enable `parallel` for Rayon workers and measured CPU profiles. The old `cpu` and `cuda` feature selections no longer apply. Operation owners register resident implementations.
+- Plans keep placement, memory and worker limits separate from the model. A failed step preserves the previous published state.
+- Portable checkpoints use explicit schemas. Revalidate historic state and performance profiles before reuse. No automatic checkpoint migration from the previous API is provided.

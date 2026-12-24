@@ -2,7 +2,14 @@
 
 Declare typed fields and consumer-defined operations. Prepare the program once, instantiate it with independent inputs and observe completed results. The [standalone consumer](tests/consumer/src/main.rs) defines an increment and a sum outside the library.
 
-This refactor branch supports synchronous host execution, optional parallel tiles and explicitly registered resident GPU blocks. Its default build has no third-party dependencies. It is unpublished. The [compute contract](docs/CONTRACT.md) describes the current implementation. The [suite architecture](docs/STAGED-SUITE-ARCHITECTURE.md) and [implementation plan](docs/IMPLEMENTATION-PLAN.md) describe the full target, including mixed execution.
+```toml
+[dependencies]
+staged-compute = "0.3.0"
+```
+
+Upgrading from 0.2.0 requires changes to the API and feature selection. See the [release notes](CHANGELOG.md).
+
+The executor supports synchronous host execution, optional parallel tiles and explicitly registered resident GPU blocks. Its default build has no third-party dependencies. The [compute contract](docs/CONTRACT.md) describes the current implementation. The [suite architecture](docs/STAGED-SUITE-ARCHITECTURE.md) and [implementation plan](docs/IMPLEMENTATION-PLAN.md) describe the full target, including mixed execution.
 
 With the parallel feature, a [CPU profile](docs/CONTRACT.md#planner-managed-cpu-execution) lets preparation compare the caller and measured worker counts within a ceiling before choosing between CPU and a resident block. The context shares one pool across plans. The [particle comparison](https://github.com/dingyisun0101/staged-physics/blob/036392e64b6ad9a52a0eef6f2e719e5290bbc35d/docs/W04-WORKER-CEILING-RESULTS.md) passed 160 of 168 timing checks. All eight misses were at 16 particles. A separate [CPU-only comparison](https://github.com/dingyisun0101/staged-physics/blob/689d87ad8d93938e73d833b0de9c553e0b792ddf/docs/W04-ACTUAL-RESULTS.md) measured each width in its intended pool. See the [refactor status](docs/IMPLEMENTATION-PLAN.md#refactor-status) for the scope of the results.
 

@@ -1,12 +1,20 @@
 [package]
 name = "staged-compute"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.97"
 description = "Typed declarations, reusable plans and checked execution"
 license = "MIT"
 repository = "https://github.com/dingyisun0101/staged-compute"
-publish = false
+readme = "README.md"
+documentation = "https://docs.rs/staged-compute"
+keywords = ["execution", "parallel", "scientific", "simulation"]
+categories = ["science", "concurrency"]
+include = ["/src/**", "/docs/*.md", "/README.md", "/CHANGELOG.md", "/LICENSE", "/Cargo.toml"]
+publish = ["crates-io"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 parallel = ["dep:rayon"]
