@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P10 cover interactions, evolution, step acceptance, connection identity, shared limits, formation selection and stochastic connection changes. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P11 cover interactions, evolution, step acceptance, connection identity, shared limits, formation selection, stochastic changes and paired lifetimes. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
 
 ## Declaring physical state
 
@@ -121,7 +121,7 @@ A connection keeps its ID and attributes across reordering, compaction and resta
 
 Publish the active IDs, endpoints, attributes and any state needed to assign future IDs together. Checkpoint that state even when no connections remain. For example, saving only the largest *active* ID loses information when the most recently formed connection breaks.
 
-For [indexed draws](IMPLEMENTATION-PLAN.md#randomness-and-replay) specific to a live connection, use its logical identity with the declared purpose and event coordinates. A formation decision that precedes assignment needs its own candidate event coordinates. Across paired cases the model must establish event correspondence. Equal local serial numbers alone cannot establish it after their formation histories diverge.
+For [indexed draws](IMPLEMENTATION-PLAN.md#randomness-and-replay) specific to a live connection, use the lifetime's declared sampling identity with the purpose and event coordinates. A formation decision that precedes assignment needs its own candidate event coordinates. Across paired cases the model must establish event correspondence. Equal local serial numbers alone cannot establish it after their formation histories diverge.
 
 **Check** · Give two connections the same endpoints. Break the newer one and move the survivor to a different row. Restart, then reconnect the same particles. Verify a fresh ID for the new connection, unchanged identity and indexed samples for the survivor, and agreement with uninterrupted execution. Reverse the discovery order and exercise failure after only part of a batch has been assigned.
 
@@ -148,12 +148,22 @@ The [model declares the rule](https://github.com/dingyisun0101/staged-physics/bl
 
 ### P10 · Evaluate deterministic and stochastic connection changes
 
-At each declared boundary the model decides whether each active connection breaks and whether each eligible proposal attempts formation. Either predicate can use deterministic conditions, a [registered indexed trial](https://github.com/dingyisun0101/staged-physics/blob/65874fbf27a84c8839fcf05898e8f6a1e1fc9524/docs/CONNECTIONS.md#formation-and-breakage-at-a-boundary) or both. Evaluate the predicates on the boundary state. Reserve sites for survivors. Only successful attempts enter [P09 selection](#p09--choose-how-new-connections-compete), so an attempt probability alone does not determine the probability of obtaining a site.
+At each declared boundary the model decides whether each active connection breaks and whether each eligible proposal attempts formation. Either predicate can use deterministic conditions, a [registered indexed trial](https://github.com/dingyisun0101/staged-physics/blob/ae1f543ae21a450dbb4fb658453de25f0f00db3d/docs/CONNECTIONS.md#formation-and-breakage-at-a-boundary) or both. Evaluate the predicates on the boundary state. Reserve sites for survivors. Only successful attempts enter [P09 selection](#p09--choose-how-new-connections-compete), so an attempt probability alone does not determine the probability of obtaining a site.
 
 For each stochastic check the model supplies a finite dimensionless probability $p$ in $[0,1]$. Test $U < p$ with the registered binary64 uniform. This is a probability per boundary. Any dependence on elapsed time belongs to the law. The model controls the check schedule and eligibility for immediate reformation. Deterministic predicates need no random stream.
 
-The [experiment](IMPLEMENTATION-PLAN.md#randomness-and-replay) registers separate purposes for formation and breakage. Address formation by the logical proposal key and breakage by the ID of the existing lifetime. Use the logical boundary number, component zero and draw zero. Repeated endpoint keys can have distinct trials. In paired cases the corresponding sample is the uniform. Preserve the correspondence of logical events explicitly when case histories diverge.
+The [experiment](IMPLEMENTATION-PLAN.md#randomness-and-replay) registers separate purposes for formation and breakage. Address formation by the logical proposal key. Address breakage by the local lifetime ID in an independent run or by the [pairing key](#p11--pair-corresponding-lifetimes-across-cases) in a paired run. Use the logical boundary number, component zero and draw zero. Repeated endpoint keys can have distinct trials. In paired cases the corresponding sample is the uniform. Preserve the correspondence of logical events explicitly when case histories diverge.
 
 Checkpoint the next boundary with the accepted changes, ID assignment state and physical fields. Retain the experiment record, case, replicate, eligibility conditions, probability law and key conventions. Retries reuse the original boundary and event coordinates. A successful empty boundary advances the coordinate too. Reject exhaustion before wraparound.
 
 **Check** · Test both extremes of probability and the strict comparison at an independently calculated sample. Resume from two active links with their rows and candidate order reversed. Verify the subsequent IDs and archive bytes against uninterrupted stepping and a batch. Check unchanged archives after partial assignment failure or boundary exhaustion.
+
+### P11 · Pair corresponding lifetimes across cases
+
+An extra formation can shift all subsequent local IDs in one run. Requiring the same ID across cases would couple local numbering to experimental design. Instead, the model gives corresponding lifetimes the same [pairing key](https://github.com/dingyisun0101/staged-physics/blob/ae1f543ae21a450dbb4fb658453de25f0f00db3d/docs/CONNECTIONS.md#pairing-lifetimes-across-cases) and gives unrelated lifetimes distinct keys. Only paired cases carry this additional data. Never infer correspondence from endpoints or storage positions. Breakage returns the local ID that retires in each run.
+
+Check the [experiment policy](MATH-DESIGN.md#experiment-randomness) once at binding. The paired stream requires a pairing key for a breakage draw. Independent bindings require a local ID. Both use the same typed uniform recipe. Correspondence of formation attempts still uses the proposal key.
+
+Assign and checkpoint the pairing key together with its local lifetime, including any state required to assign future keys. Retain the association during compaction and through restart. A reformation has a fresh key even if the model uses the same proposal key at another boundary. Reject duplicate active keys within a case before evaluating breakage. The model owns correspondence across runs.
+
+**Check** · Let only B form an extra connection before both cases form AB. Verify the same breakage draw for AB and retirement of different IDs. Restart with the active rows reversed, reform AB and check a second draw where reusing the first key would change the outcome. Compare archives within each case.
