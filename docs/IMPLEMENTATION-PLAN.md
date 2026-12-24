@@ -361,7 +361,9 @@ The [physics selection checks](https://github.com/dingyisun0101/staged-physics/b
 
 [P11](PHYSICS-DESIGN.md#p11--pair-corresponding-lifetimes-across-cases) separates a paired breakage draw from local ID assignment. The [host replay](https://github.com/dingyisun0101/staged-physics/blob/ae1f543ae21a450dbb4fb658453de25f0f00db3d/verification/w04/README.md#paired-lifetimes) gives AB local IDs 18 and 19 in different cases. Both retire at boundary 12 using pairing key 9. After reformation, key 10 retires both links at 14, where key 9 would have kept them. Each case reproduced its own checkpoint bytes after restart, reversed rows and an uninterrupted batch. A fresh consumer ran the independent and paired examples with just physics and math and repeated them offline with locked dependencies.
 
-The native index, selector and connection boundary use caller-owned scratch. Integrating the workspaces with a prepared compute grant, the full particle collection and workload law, GPU execution and sustained performance remain open.
+[P12](PHYSICS-DESIGN.md#p12--apply-optional-impulses-at-connection-changes) lets accepted events change velocity. The [impulse checks](https://github.com/dingyisun0101/staged-physics/blob/0eb90faa59bac6b8e5d6e4ebdee0d396a58aaa99/verification/w04/README.md#connection-impulses) cover unequal masses, a directed jump and rounding-sensitive sums. Two links on three particles formed together, persisted outside the search radius, broke and formed again with fresh IDs. Restart with reversed traversal and the five-step batch reproduced the reference archives. An exhausted ID counter discarded proposed velocities on both attempts. A fresh consumer ran the independent, paired and impulse examples with physics and math alone and repeated them offline with locked dependencies.
+
+The native index, selector, connection boundary and optional impulse law use caller-owned scratch. Integrating the workspaces with a prepared compute grant, the full particle collection and workload law, GPU execution and sustained performance remain open.
 
 ## Validation before expansion
 

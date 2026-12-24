@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P11 cover interactions, evolution, step acceptance, connection identity, shared limits, formation selection, stochastic changes and paired lifetimes. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P12 cover interactions, evolution, step acceptance, connection identity, shared limits, formation selection, stochastic changes, paired lifetimes and impulses. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
 
 ## Declaring physical state
 
@@ -148,7 +148,7 @@ The [model declares the rule](https://github.com/dingyisun0101/staged-physics/bl
 
 ### P10 · Evaluate deterministic and stochastic connection changes
 
-At each declared boundary the model decides whether each active connection breaks and whether each eligible proposal attempts formation. Either predicate can use deterministic conditions, a [registered indexed trial](https://github.com/dingyisun0101/staged-physics/blob/ae1f543ae21a450dbb4fb658453de25f0f00db3d/docs/CONNECTIONS.md#formation-and-breakage-at-a-boundary) or both. Evaluate the predicates on the boundary state. Reserve sites for survivors. Only successful attempts enter [P09 selection](#p09--choose-how-new-connections-compete), so an attempt probability alone does not determine the probability of obtaining a site.
+At each declared boundary the model decides whether each active connection breaks and whether each eligible proposal attempts formation. Either predicate can use deterministic conditions, a [registered indexed trial](https://github.com/dingyisun0101/staged-physics/blob/0eb90faa59bac6b8e5d6e4ebdee0d396a58aaa99/docs/CONNECTIONS.md#formation-and-breakage-at-a-boundary) or both. Evaluate the predicates on the boundary state. Reserve sites for survivors. Only successful attempts enter [P09 selection](#p09--choose-how-new-connections-compete), so an attempt probability alone does not determine the probability of obtaining a site.
 
 For each stochastic check the model supplies a finite dimensionless probability $p$ in $[0,1]$. Test $U < p$ with the registered binary64 uniform. This is a probability per boundary. Any dependence on elapsed time belongs to the law. The model controls the check schedule and eligibility for immediate reformation. Deterministic predicates need no random stream.
 
@@ -160,10 +160,20 @@ Checkpoint the next boundary with the accepted changes, ID assignment state and 
 
 ### P11 · Pair corresponding lifetimes across cases
 
-An extra formation can shift all subsequent local IDs in one run. Requiring the same ID across cases would couple local numbering to experimental design. Instead, the model gives corresponding lifetimes the same [pairing key](https://github.com/dingyisun0101/staged-physics/blob/ae1f543ae21a450dbb4fb658453de25f0f00db3d/docs/CONNECTIONS.md#pairing-lifetimes-across-cases) and gives unrelated lifetimes distinct keys. Only paired cases carry this additional data. Never infer correspondence from endpoints or storage positions. Breakage returns the local ID that retires in each run.
+An extra formation can shift all subsequent local IDs in one run. Requiring the same ID across cases would couple local numbering to experimental design. Instead, the model gives corresponding lifetimes the same [pairing key](https://github.com/dingyisun0101/staged-physics/blob/0eb90faa59bac6b8e5d6e4ebdee0d396a58aaa99/docs/CONNECTIONS.md#pairing-lifetimes-across-cases) and gives unrelated lifetimes distinct keys. Only paired cases carry this additional data. Never infer correspondence from endpoints or storage positions. Breakage returns the local ID that retires in each run.
 
 Check the [experiment policy](MATH-DESIGN.md#experiment-randomness) once at binding. The paired stream requires a pairing key for a breakage draw. Independent bindings require a local ID. Both use the same typed uniform recipe. Correspondence of formation attempts still uses the proposal key.
 
 Assign and checkpoint the pairing key together with its local lifetime, including any state required to assign future keys. Retain the association during compaction and through restart. A reformation has a fresh key even if the model uses the same proposal key at another boundary. Reject duplicate active keys within a case before evaluating breakage. The model owns correspondence across runs.
 
 **Check** · Let only B form an extra connection before both cases form AB. Verify the same breakage draw for AB and retirement of different IDs. Restart with the active rows reversed, reform AB and check a second draw where reusing the first key would change the outcome. Compare archives within each case.
+
+### P12 · Apply optional impulses at connection changes
+
+A model can declare an [impulse law](https://github.com/dingyisun0101/staged-physics/blob/0eb90faa59bac6b8e5d6e4ebdee0d396a58aaa99/docs/CONNECTIONS.md#impulses-on-accepted-connection-changes) for accepted breakages and formations. Resolve membership first. Each event reads the same integrated state before any jump. A retirement retains access to the lifetime, image and any pairing key. A formation uses the accepted proposal. A breakage followed by a new formation on the same pair supplies two events.
+
+For each particle, sum signed momentum contributions in binary64, starting at zero. Visit breakages by increasing local ID and then formations in [selection order](#p09--choose-how-new-connections-compete). Divide the total by the particle's positive mass once and add it to the velocity. Keep positions fixed during the jump. The law can give equal and opposite impulses or specify each endpoint independently. A zero total preserves velocity bits. A model without an impulse law needs no velocity workspace for this operation.
+
+Publish motion, connection changes, assigned identities and event progress together. Reject a non-finite contribution, partial sum or velocity. A failed law or ID assignment discards the proposal. Resume a completed boundary with the updated velocities.
+
+**Check** · Combine simultaneous impulses with order-sensitive rounding. Reverse discovery and active storage order. Restart a three-particle system while two links persist outside formation range. Verify cancellation at their shared endpoint, retirement, fresh IDs on reformation and unchanged checkpoint bytes after a failed assignment.
