@@ -343,7 +343,9 @@ The [boundary checks](https://github.com/dingyisun0101/staged-physics/blob/c1e4b
 
 The [three-particle geometry check](https://github.com/dingyisun0101/staged-physics/blob/b0fd8be564bde5a50e6592cc85e4e65b730bf9dd/verification/w04/README.md#open-and-periodic-geometry) uses one prepared host program. At the initial positions only the periodic measurement finds a neighboring pair across a corner. After the first step both measurements find a different partner. Membership and both force components agree with the expected values at four boundaries. A fresh consumer using only the [physics crate](https://github.com/dingyisun0101/staged-physics/tree/b0fd8be564bde5a50e6592cc85e4e65b730bf9dd) directly reproduced the corner displacement and force without a compute dependency.
 
-The geometric test visits all three pairs directly. Spatial indexing, periodic displacement for persistent connections, the workload law, the particle interface and sustained performance remain open.
+For persistent connections, the law chooses the nearest or continuous image. The [image checks](https://github.com/dingyisun0101/staged-physics/blob/3e687d6fbdeff63f7f7f96899dcaa577df74343c/verification/w04/README.md#persistent-images) compare both rules at a half-box crossing and compare wrapped and unwrapped motion across multiple boxes. At restart in a box of length 10, the same positions yield displacements 4 and 14. Replaying through a further crossing preserves both values at each comparison and the complete checkpoint bytes. A rejected image update preserves the preceding archive. The documented examples ran in a fresh consumer of the default physics build.
+
+The geometric test visits all three pairs directly. Spatial indexing, the workload law, the particle collection interface and sustained performance remain open.
 
 ## Validation before expansion
 
