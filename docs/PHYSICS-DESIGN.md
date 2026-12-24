@@ -1,6 +1,6 @@
 # staged-physics design
 
-This document describes the proposed physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P12 cover interactions, evolution, step acceptance, connection identity, shared limits, formation selection, stochastic changes, paired lifetimes and impulses. The Rust sketches illustrate the contract. The checks are acceptance criteria for the future implementation.
+This document describes the physical interface for the [staged suite architecture](STAGED-SUITE-ARCHITECTURE.md). P01–P03 cover physical quantities and dimensional conventions. P04–P12 cover interactions, evolution, step acceptance, connection identity, shared limits, formation selection, stochastic changes, paired lifetimes and impulses. The Rust sketches illustrate the target contract. The [implementation plan](IMPLEMENTATION-PLAN.md#next-cross-library-workload) records which parts have been verified.
 
 ## Declaring physical state
 
@@ -87,6 +87,8 @@ let evolution = dynamics.integrate(RungeKutta4, &dt)?;
 The integrator evaluates live dependencies against each stage's state and time. For example, drag reads the stage velocity. Quantities retained at initialization keep their original values. Each step reuses the prepared stage instructions. Intermediate stages remain private to the integrator.
 
 Discrete rules and custom methods can declare transitions directly. Compose them with generated transitions under the same ordered or simultaneous semantics. Evaluating a derivative cannot itself commit a discrete effect.
+
+The [native particle implementation](https://github.com/dingyisun0101/staged-physics/blob/3efae982f2cbde78f6caa4ddc0009cfe9e1a3e64/docs/PARTICLES.md) borrows unwrapped positions, velocities and constant masses. The same law can measure the instantaneous force or supply it at each RK4 stage. The model chooses the order of body, geometric and persistent terms. Each geometric term uses that stage's positions and visits pairs in logical order. Each persistent term traverses a checked view of active lifetimes in ascending ID order, using their individual images. Resolve the [boundary](#p07--give-each-persistent-connection-its-own-identity) and [optional impulses](#p12--apply-optional-impulses-at-connection-changes) only on the weighted endpoint.
 
 **Check** · Prepare two integration methods for the same dynamics. Compare each with its own reference for a velocity-dependent force. Verify the intermediate stage inputs and that a discrete effect ordered after integration runs once per completed transition.
 
