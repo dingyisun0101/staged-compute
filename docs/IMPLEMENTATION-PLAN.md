@@ -212,6 +212,16 @@ The [CUDA checks](https://github.com/dingyisun0101/staged-physics/blob/c8b6af90e
 
 A fresh Git consumer ran the documented host and CUDA examples. The host example with impulses retained the digest above. Both W01 sizes matched their full deterministic reference digests on serial CPU, four-worker CPU, CUDA and automatic placement. Automatic chose CUDA in both cases. Arbitrary impulse callbacks still run on the host. Equilibrium statistics and sustained stochastic performance remain unqualified.
 
+#### Typed impulse laws and composed schedules
+
+A [scalar law](https://github.com/dingyisun0101/staged-math/blob/91afd4b62a8a0ccf958b2f965b429d8e66a97514/docs/CONTRACT.md#typed-scalar-laws) compiles one declaration into native Rust arithmetic and a CUDA expression. The sample remains a u64 word or a binary64 real. A predicate can choose a real branch without a numerical cast. The physical declaration supplies an impulse scale in the selected convention. Arbitrary callbacks remain available through `host_impulses`.
+
+At preparation, the [schedule interface](../src/schedule.rs) presents the complete ordered sequence to the operation owner. The [physics implementation](https://github.com/dingyisun0101/staged-physics/blob/0433853378630a7a908fea3087725cf34c21f084/src/cuda_stage.rs) accepts the impulse alone or after RK4, BAOAB or an isolated bath. It checks velocity identity and distinct event counters. Other sequences require a compatible host or an explicit implementation of the whole program. Device placement cannot drop an effect.
+
+The [CUDA impulse checks](https://github.com/dingyisun0101/staged-physics/blob/0433853378630a7a908fea3087725cf34c21f084/tests/support/impulse_cuda.rs) exercised native word and uniform draws, conditional evaluation, failed arithmetic and independent thermal and impulse coordinates. The two thermal schedules matched the native recurrences using separately generated CUDA normal samples at each of 131 boundaries. Their final checkpoint bytes matched a single batch and continuation from step 19.
+
+Three fresh Git consumers each used one direct dependency. The native math consumer ran without compute. The [combined example](https://github.com/dingyisun0101/staged-physics/blob/0433853378630a7a908fea3087725cf34c21f084/examples/langevin.rs) resumed at step 19 in a separate process on each provider and reproduced the uninterrupted step-64 archive exactly. The host retained the digest above. The CUDA archive had SHA-256 `3e728cf261dfec297367e9303eff2850f27aeed1745e8000746c8f7f577d0ac5`. Cross-provider restart with different native normal transforms failed in both directions. All eight deterministic W01 checks retained their reference digests. These checks establish correctness for the recorded cases. They do not measure sustained performance.
+
 ### V02 · Qualify sustained runtime with a one-sided confidence bound
 
 For each matched comparison, measure the ratio of staged to native recurring time for the same completed work. Native parity is the optimization target. Formal acceptance requires the **one-sided 95% upper confidence bound** on that ratio to be **at most 1.10** before rounding. The equivalent upper bound on overhead is 10%. A median is useful during development and cannot establish qualification on its own.
