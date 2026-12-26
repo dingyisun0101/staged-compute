@@ -4,12 +4,17 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 ```toml
 [dependencies]
-staged-compute = "0.5.1"
+staged-compute = "0.5.2"
 ```
 
 Choose precision once when preparing the simulation. A managed host supplies the
 manifest via `Executor`. Standalone hosts can use `ExecutionContext::with_precision`.
 The default is binary64. Resolve discrete labels and counters independently of real width.
+
+Declare continuous settings as `Real` in `parameters!`. Call `resolve(fields)` once
+inside the specialization to reject overflow, nonfinite inputs and underflow
+to zero. Discrete settings retain their values. Library authors can use
+`record!` to keep scalar and plane order identical.
 
 For a small state use [named coordinates](src/named.rs). Write the step in a
 separate file or in the model module. It sees one immutable snapshot and

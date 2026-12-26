@@ -45,6 +45,10 @@ mod manifest;
 pub use manifest::{
     Binding, Counter, Flag, Label, Manifest, Precision, Specialization, StorageDomain,
 };
+/// Version of the implementation linked into the running application.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+mod parameters;
+pub use parameters::{ParameterError, ParameterReal, parameter};
 mod named;
 pub use named::{Dynamics, Initial, NamedState, Simulation};
 mod observe;

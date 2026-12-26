@@ -18,6 +18,34 @@ pub trait NamedState: Sized + Send + Sync + 'static {
     fn pack(self, values: &mut [Self::Scalar]) -> Result<()>;
 }
 
+/// Generate one named layout for a resolved scalar, symbolic values, or
+/// entire planes. The declaration order is the array order in both directions.
+/// Use [state!](crate::state) for a record with checkpoint support.
+#[macro_export]
+macro_rules! record {
+    ($(#[$attr:meta])* $vis:vis struct $state:ident { $($key:ident : Real),+ $(,)? }) => {
+        $(#[$attr])*
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        $vis struct $state<T = Real> {
+            $(#[doc = stringify!($key)] $vis $key: T,)+
+        }
+        #[allow(dead_code)]
+        impl<T> $state<T> {
+            /// Number of components in a record.
+            $vis const COMPONENTS: usize = [$(stringify!($key)),+].len();
+            /// Rebuild the record in declaration order.
+            $vis fn from_components(values: [T; [$(stringify!($key)),+].len()]) -> Self {
+                let [$($key),+] = values;
+                Self { $($key),+ }
+            }
+            /// Pack the record in declaration order without cloning.
+            $vis fn into_components(self) -> [T; [$(stringify!($key)),+].len()] {
+                [$(self.$key),+]
+            }
+        }
+    };
+}
+
 /// Declare a real record in a [real_module!](crate::real_module). A field name
 /// is also its checkpoint identity, so changing the order changes the key.
 /// See [model!](crate::model) to associate immutable parameters with a record.
@@ -28,19 +56,16 @@ pub trait NamedState: Sized + Send + Sync + 'static {
 #[macro_export]
 macro_rules! state {
     ($(#[$attr:meta])* $vis:vis struct $state:ident { $($key:ident : Real),+ $(,)? }) => {
-        $(#[$attr])*
-        #[derive(Clone, Copy, Debug, PartialEq)]
-        $vis struct $state { $( $vis $key: Real, )+ }
-        impl $crate::NamedState for $state {
+        $crate::record! { $(#[$attr])* $vis struct $state { $($key: Real),+ } }
+        impl $crate::NamedState for $state<Real> {
             type Scalar = Real;
             const NAMES: &'static [&'static str] = &[$(stringify!($key)),+];
             fn unpack(values: &[Real]) -> $crate::Result<Self> {
-                let &[$($key),+] = values else { return Err($crate::Error::LengthMismatch) };
-                Ok(Self { $($key),+ })
+                values.try_into().map(Self::from_components).map_err(|_| $crate::Error::LengthMismatch)
             }
             fn pack(self, values: &mut [Real]) -> $crate::Result<()> {
-                let [$($key),+] = values else { return Err($crate::Error::LengthMismatch) };
-                $(*$key = self.$key;)+
+                if values.len() != Self::COMPONENTS {return Err($crate::Error::LengthMismatch)}
+                values.copy_from_slice(&self.into_components());
                 Ok(())
             }
         }

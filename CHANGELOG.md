@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.5.2 · 2026-12-26
+
+Resolve mixed inputs through `parameters!` and pack scalar or plane records
+with `record!`. Named states use the same layout. Hosts can report the linked
+implementation through `VERSION`.
+
 ## 0.5.1 · 2026-12-26
 
 Use `model!` and `state!` for named real records. Attach a pure or fallible
