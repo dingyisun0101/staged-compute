@@ -1,14 +1,14 @@
 # Standalone compute contract
 
-This page covers the host executor and typed resident block interface in `staged-compute 0.3`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
+This page covers the host executor and typed resident block interface in `staged-compute 0.5`. The [compute design](COMPUTE-DESIGN.md) gives the broader target. The [legacy contract](../legacy/docs/CONTRACT.md) applies to the excluded reference workspace.
 
 ## Declare data and operations
 
-`Field<T>::new(shape)` creates an identity with fixed ordered extents. Two fields with the same type and shape are independent. A scalar has shape `[]` and one element. The consumer supplies the element type, indexing convention, numerical rules and any checks on the relationships between fields.
+Inside `specialize!(executor.manifest(), |fields, Real| { ... })`, `fields.real(shape)` creates an identity with fixed ordered extents. Two fields with the same type and shape are independent. A scalar has shape `[]` and one element. The executor supplies the real precision. The consumer supplies the indexing convention, numerical rules and any checks on the relationships between fields.
 
 `Inputs::bind` accepts arrays, slices and vectors with the field's exact element type for rank one. Use `bind_shaped` for explicitly shaped flat data. Shape and length errors, duplicate bindings and unrepresentable sizes fail before execution. Numeric conversion must be explicit in the caller.
 
-Use `Transition::ordered` or `Transition::simultaneous` on mutable declarations to obtain temporary write handles. Each `update` receives the preceding value and a distinct default-filled output. Use `update_with` to declare additional reads. A kernel can read a field, a tuple of up to four fields or recursively paired read sets. Capture a read-only dependency with `field.reader()` without lending write access. A consumer-defined `Target` consumes a single-use `TargetScope` to open one field. It can attach domain or axis metadata to the resulting state while keeping the mutable field private. For a coupled calculation, use `update_pair_with` on two write handles from the same transition. The kernel sees both prior versions and produces both outputs in one dispatch. The plan enforces both placement policies and exposes the destination slots through `targets()`. An ordinary field or a measurement has no write authority.
+Use `manifest.ordered` or `manifest.simultaneous` on mutable declarations to obtain temporary write handles. Each `update` receives the preceding value and a distinct default-filled output. Use `update_with` to declare additional reads. A kernel can read a field, a tuple of up to four fields or recursively paired read sets. Capture a read-only dependency with `field.reader()` without lending write access. A consumer-defined `Target` consumes a single-use `TargetScope` to open one field. It can attach domain or axis metadata to the resulting state while keeping the mutable field private. For a coupled calculation, use `update_pair_with` on two write handles from the same transition. The kernel sees both prior versions and produces both outputs in one dispatch. The plan enforces both placement policies and exposes the destination slots through `targets()`. An ordinary field or a measurement has no write authority.
 
 Use `overwrite_pair_with` when a kernel writes both outputs in full. Scratch contents are unspecified on entry. The borrowed `Partitions` grant splits one output or two aligned outputs at a requested site count inside the plan's worker pool. Each pass joins before the next one starts. Use the global start index for reads and indexed samples. A serial plan calls the kernel on the whole slice. For a pure local map with invariant auxiliary reads, `overwrite_pair_steps_with` can also group a bounded number of steps when the plan has only that operation. A failed group is retried step by step to recover the first failing boundary. On error the earliest failing region wins and both outputs stay private.
 
@@ -55,7 +55,7 @@ The operation owner attaches a lazy [fixture](../src/calibration.rs) to each alt
 let fixture = Fixture::new("increment-v1")
     .input(&x, || Ok([10_u32]))
     .observe(&sum);
-let first = Program::declare().transition(step).retain(&sum).with_fixture(fixture);
+let first = manifest.program().transition(step).retain(&sum).with_fixture(fixture);
 let context = ExecutionContext::declare().with_calibration(
     Calibration::new("cpu-host-v1", 64, 512, Duration::from_secs(2))?
 );
@@ -134,7 +134,7 @@ let context = ExecutionContext::declare().grant_gpu_profile(profile);
 let plan = program.prepare(&context)?;
 ```
 
-Each point supplies **total picoseconds for one recurring step** under the intended inputs, observation cadence, hardware, worker grant and build. Include the host solver for a mixed implementation. Exclude one-time setup and the mixed exchange priced by `TransferCost`. Use the same work unit as `DeviceBindings::new`. For example, a particle provider that declares $n^2$ items needs the square of its particle count. The owner is responsible for matching the environment and workload to the measurements.
+Each point supplies **total picoseconds for one recurring step** under the intended inputs, observation cadence, hardware, worker grant and build. Include the host solver for a mixed implementation. Exclude one-time setup and the mixed exchange priced by `TransferCost`. Use the same work unit as `Manifest::device`. For example, a particle provider that declares $n^2$ items needs the square of its particle count. The owner is responsible for matching the environment and workload to the measurements.
 
 Require at least two strictly increasing item counts, a nonempty provider name and the device class `Gpu` or `Mixed`. Invalid declarations return `InvalidCostProfile`. At preparation a binary search finds the exact point or its two neighbors. Linearly interpolate each cost in item count with integer arithmetic, rounding to the nearest picosecond with halves upward. Costs may decrease. Apply mixed exchange prices once after interpolation. At 200 items the example yields 2,000 ps for CPU and 1,900 ps for the GPU. Equal totals favor CPU. The profile is immutable and shared across context clones. Stepping uses the prepared choice without further lookup or calibration.
 
@@ -170,9 +170,10 @@ Use [Workspace](../src/workspace.rs) for reusable private storage in a host oper
 ```rust
 use staged_compute::{ExecutionContext, Field, Inputs, Program, Transition, Workspace};
 
-let mut x = Field::<i32>::new([2])?;
+let manifest = staged_compute::Precision::Double.prepare(|m|m);
+let mut x = manifest.field(staged_compute::Label, [2])?;
 let work = Workspace::new(size_of::<[i32; 2]>(), || Ok([0_i32; 2]));
-let step = Transition::ordered(&mut x, |mut x| {
+let step = manifest.ordered(&mut x, |mut x| {
     x.update_with_workspace("reverse and add", (), work, |old, (), out, tmp| {
         tmp.copy_from_slice(old);
         tmp.reverse();
@@ -182,7 +183,7 @@ let step = Transition::ordered(&mut x, |mut x| {
         Ok(())
     })
 })?;
-let plan = Program::declare().transition(step)
+let plan = manifest.program().transition(step)
     .prepare(&ExecutionContext::declare().memory_limit(24))?;
 let mut inputs = Inputs::new();
 inputs.bind(&x, [3, 5])?;
@@ -216,9 +217,10 @@ A [scratch pool](../src/scratch.rs) shares one reservation among tables used by 
 ```rust
 use staged_compute::{ExecutionContext, Field, Inputs, Program, ScratchPool, Transition};
 
-let mut x = Field::<i32>::new([3])?;
+let manifest = staged_compute::Precision::Double.prepare(|m|m);
+let mut x = manifest.field(staged_compute::Label, [3])?;
 let pool = ScratchPool::workspace(3 * size_of::<i32>());
-let step = Transition::ordered(&mut x, |mut x| {
+let step = manifest.ordered(&mut x, |mut x| {
     x.update_with_workspace("compact positives", (), pool, |old, (), out, pool| {
         let positive = old.iter().copied().filter(|&v| v > 0);
         let mut rows = pool.table::<i32>(positive.clone().count())?;
@@ -229,7 +231,7 @@ let step = Transition::ordered(&mut x, |mut x| {
         Ok(())
     })
 })?;
-let plan = Program::declare().transition(step)
+let plan = manifest.program().transition(step)
     .prepare(&ExecutionContext::declare().memory_limit(36))?;
 let mut inputs = Inputs::new();
 inputs.bind(&x, [5, -1, 9])?;
@@ -269,7 +271,7 @@ In `pool.usage()`, `reserved_bytes` and `leased_bytes` describe that pool. The b
 
 `execute()` and `execute_steps(n)` return after checked completion. The host runs on the caller or within the granted pool. The executor reuses its buffers and clears each ordinary private output to the element default before dispatch. Total writes skip that recurring cost. Once all kernels succeed, the executor swaps the final versions into the published slots. A returned host kernel error names the failing instruction, preserves its cause and reports the completed step count. The run remains usable at that boundary.
 
-`run.observe(&field)` returns an independent host vector. A `Measurement` evaluates on the current values. Use `Measurement::new` for copyable values or `Measurement::array` for an owned vector with a declared length. Retaining an initial array charges the entire payload. Each observation returns an independent copy. On the host, a late live observation can resolve fields already in the plan. Retain a live measurement before preparation to resolve its slots once. Retain the separate handle returned by `at_initialization()` to capture its value during instantiation. Attempting to reconstruct an unretained initial value returns `NotRetained`.
+`run.observe(&field)` returns an independent host vector. A `Measurement` evaluates on the current values. Use `manifest.measure` for copyable values or `manifest.array` for an owned vector with a declared length. Retaining an initial array charges the entire payload. Each observation returns an independent copy. On the host, a late live observation can resolve fields already in the plan. Retain a live measurement before preparation to resolve its slots once. Retain the separate handle returned by `at_initialization()` to capture its value during instantiation. Attempting to reconstruct an unretained initial value returns `NotRetained`.
 
 `checkpoint()?` copies the published fields, preserves initial observations and records the completed step count. `restore` accepts checkpoints from the same plan or its clones, including another run of that plan. It verifies compatibility before copying into the existing field buffers. A different preparation is rejected. Checkpoints are in-memory values. A device block reports validated progress at synchronous batch boundaries. On execution failure, `is_valid()` becomes false. Further execution, observation and checkpoint creation fail. Restore drops the old device allocation and reconstructs it from the compatible checkpoint before permitting access. The confirmed count alone does not imply recoverable state. For a different preparation use the portable interface below.
 

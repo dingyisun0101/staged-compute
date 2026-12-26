@@ -14,9 +14,10 @@ use std::{
 ///
 /// ```
 /// use staged_compute::{ExecutionContext, Field, FixedTable, Inputs, Program, Transition};
-/// let mut x = Field::<u32>::new([2])?;
-/// let rows = FixedTable::<u32>::workspace(2)?;
-/// let step = Transition::ordered(&mut x, |mut x| {
+/// let manifest = staged_compute::Precision::Double.prepare(|m|m);
+/// let mut x = manifest.field(staged_compute::Counter, [2])?;
+/// let rows = FixedTable::<u64>::workspace(2)?;
+/// let step = manifest.ordered(&mut x, |mut x| {
 ///     x.update_with_workspace("reverse", (), rows, |old, (), out, rows| {
 ///         for &value in old.iter().rev() {
 ///             rows.push(value)?;
@@ -25,7 +26,7 @@ use std::{
 ///         Ok(())
 ///     })
 /// })?;
-/// let plan = Program::declare().transition(step).prepare(&ExecutionContext::declare())?;
+/// let plan = manifest.program().transition(step).prepare(&ExecutionContext::declare())?;
 /// let mut input = Inputs::new();
 /// input.bind(&x, [2, 3])?;
 /// let mut run = plan.instantiate(input)?;

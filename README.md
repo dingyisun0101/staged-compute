@@ -4,8 +4,36 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 ```toml
 [dependencies]
-staged-compute = "0.4.0"
+staged-compute = "0.5.0"
 ```
+
+Choose precision once when preparing the simulation. A managed host supplies the
+manifest via `Executor`. Standalone hosts can use `ExecutionContext::with_precision`.
+The default is binary64. Resolve discrete labels and counters independently of real width.
+
+```rust
+use staged_compute::{Executor, Inputs, ExecutionResult, specialize};
+
+fn step(ctx: &impl Executor) -> ExecutionResult<()> {
+    specialize!(ctx.manifest(), |fields, Real| {
+        let mut x = fields.real([1])?;
+        let mut inputs = Inputs::new();
+        inputs.bind(&x, [1.0 as Real])?;
+        let update = fields.ordered(&mut x, |mut dst| {
+            dst.update("advance", |old, new| {
+                new[0] = old[0] + 0.25;
+                Ok(())
+            })
+        })?;
+        let program = fields.program().transition(update);
+        ctx.start(&program, &inputs)?.advance(1)
+    })
+}
+```
+
+Use `real_module!` for algorithms that span several functions. A manifest also
+owns measurements and device providers. Programs reject mismatched field groups
+and conflicting execution settings before allocating run state.
 
 For an existing program, call `program.start(&ExecutionContext::declare().prefer_gpu(), inputs)` and inspect `run.execution_report()`. Use `require_gpu()` to reject a host plan. These choices use the operation owner's registered providers without requiring timing guesses. For measured automatic choice, supply a profile or calibration. The [shared execution interface](docs/CONTRACT.md#shared-execution) lets a solver use either a local context or its host's managed run.
 

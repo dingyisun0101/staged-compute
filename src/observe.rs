@@ -13,6 +13,7 @@ type Evaluate<R> = dyn Fn(Frame<'_>) -> Result<R> + Send + Sync;
 
 /// A retained observation has an independent declaration identity and explicit dependencies.
 pub(crate) struct Retention {
+    pub(crate) manifest: crate::Manifest,
     pub(crate) id: Id,
     pub(crate) name: &'static str,
     pub(crate) inputs: Arc<[Arc<Descriptor>]>,
@@ -26,6 +27,7 @@ pub(crate) struct Retention {
 /// Keep kernels pure so extra observations cannot affect a later execution.
 #[derive(Clone)]
 pub struct Measurement<R: Clone + Send + Sync + 'static> {
+    manifest: crate::Manifest,
     id: Id,
     name: &'static str,
     inputs: Arc<[Arc<Descriptor>]>,
@@ -39,12 +41,14 @@ pub struct Measurement<R: Clone + Send + Sync + 'static> {
 
 impl<R: Copy + Send + Sync + 'static> Measurement<R> {
     /// Declare a typed host measurement over one field or a tuple of fields.
-    pub fn new<S: ReadSet>(
+    pub(crate) fn new<S: ReadSet>(
+        manifest: crate::Manifest,
         name: &'static str,
         reads: S,
         measure: impl for<'a> Fn(S::Slices<'a>) -> Result<R> + Send + Sync + 'static,
     ) -> Self {
         Self {
+            manifest,
             id: Id::new(),
             name,
             inputs: reads.dependencies().0.into(),
@@ -61,7 +65,8 @@ impl<R: Copy + Send + Sync + 'static> Measurement<R> {
 impl<T: Element> Measurement<Vec<T>> {
     /// Declare an owned result of fixed length. The run provides a fresh output
     /// slice and charges its full payload when an initial snapshot is retained.
-    pub fn array<S: ReadSet>(
+    pub(crate) fn array<S: ReadSet>(
+        manifest: crate::Manifest,
         name: &'static str,
         reads: S,
         len: usize,
@@ -71,6 +76,7 @@ impl<T: Element> Measurement<Vec<T>> {
             .map_err(|_| Error::SizeOverflow)?
             .size();
         Ok(Self {
+            manifest,
             id: Id::new(),
             name,
             inputs: reads.dependencies().0.into(),
@@ -126,6 +132,7 @@ impl<R: Clone + Send + Sync + 'static> Measurement<R> {
             init
         });
         Retention {
+            manifest: self.manifest,
             id: self.id.clone(),
             name: self.name,
             inputs: self.inputs.clone(),
@@ -179,6 +186,9 @@ impl<R: Clone + Send + Sync + 'static> private::Sealed for Measurement<R> {}
 impl<R: Clone + Send + Sync + 'static> Observable for Measurement<R> {
     type Output = R;
     fn observe_from(&self, run: &Run) -> Result<R> {
+        if !self.manifest.compatible(run.plan.manifest()) {
+            return Err(Error::UnknownField);
+        }
         run.check_valid()?;
         let prepared = run.plan.inner.retained.get(&self.id);
         if self.initial {

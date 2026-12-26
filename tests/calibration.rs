@@ -27,8 +27,8 @@ struct Sample {
 }
 
 fn sample(workload: &str) -> Result<Sample> {
-    let mut field = Field::<u32>::new([1])?;
-    let step = Transition::ordered(&mut field, |mut x| {
+    let mut field = support::manifest().field(support::record::<u32>(), [1])?;
+    let step = support::manifest().ordered(&mut field, |mut x| {
         x.update("increment", |old, new| {
             new[0] = old[0] + 1;
             Ok(())
@@ -36,7 +36,7 @@ fn sample(workload: &str) -> Result<Sample> {
     })?;
     let observations = Arc::new(Mutex::new(Vec::new()));
     let seen = observations.clone();
-    let value = Measurement::new("sample", &field, move |x| {
+    let value = support::manifest().measure("sample", &field, move |x| {
         seen.lock().unwrap().push(x[0]);
         Ok(x[0])
     });
@@ -49,7 +49,8 @@ fn sample(workload: &str) -> Result<Sample> {
         })
         .observe(&value)
         .observe_field(&field);
-    let program = Program::declare()
+    let program = support::manifest()
+        .program()
         .transition(step)
         .retain(&value)
         .with_fixture(fixture);
@@ -173,7 +174,7 @@ fn preflight_rejects_missing_incompatible_and_over_budget_fixtures() -> Result<(
     let b = sample("a")?;
     let different = sample("b")?;
     let bare = sample("a")?.program.with_fixture(Fixture::new("a"));
-    let empty = Program::declare();
+    let empty = support::manifest().program();
     let ctx = context(4, 31)?;
     let choices = [(1, &a.program), (2, &b.program)];
     assert!(matches!(
@@ -196,10 +197,10 @@ fn preflight_rejects_missing_incompatible_and_over_budget_fixtures() -> Result<(
         ),
         Err(Error::IncompatibleFixtures)
     ));
-    let mut x = Field::<u32>::new([1])?;
-    let bare_program = empty.transition(Transition::ordered(&mut x, |mut x| {
-        x.update("sample", |_, _| Ok(()))
-    })?);
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
+    let bare_program = empty.transition(
+        support::manifest().ordered(&mut x, |mut x| x.update("sample", |_, _| Ok(())))?,
+    );
     assert!(matches!(
         ctx.prepare_alternatives(Automatic, [(1, &a.program), (2, &bare_program)], |_, _| {
             None
@@ -304,7 +305,7 @@ fn calibration_observations_and_deadlines_cannot_be_skipped() -> Result<()> {
     assert_eq!(a.generated.load(Relaxed), 0);
 
     let bad = sample("a")?;
-    let failed = Measurement::new("failed", &bad.field, |_| -> Result<u32> {
+    let failed = support::manifest().measure("failed", &bad.field, |_| -> Result<u32> {
         Err(Error::Kernel("readback"))
     });
     let fixture = Fixture::new("a")
@@ -362,3 +363,5 @@ fn different_worker_grants_do_not_share_setup_measurements() -> Result<()> {
     assert_eq!(steps(&ctx)?, 0);
     Ok(())
 }
+
+mod support;

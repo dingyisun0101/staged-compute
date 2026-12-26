@@ -58,6 +58,7 @@ impl<T: Element> Storage for Vec<T> {
 
 /// Id, layout and allocation are fixed before binding any numerical state.
 pub(crate) struct Descriptor {
+    pub(crate) manifest: crate::Manifest,
     pub(crate) id: Id,
     shape: Box<[usize]>,
     len: usize,
@@ -85,6 +86,11 @@ pub struct Field<T: Element> {
 }
 
 impl<T: Element> Field<T> {
+    /// Resolution inherited by all operations derived from this field.
+    pub fn manifest(&self) -> crate::Manifest {
+        self.desc.manifest
+    }
+
     /// Internal read handle for the lifetime of a transition declaration.
     pub(crate) fn read_handle(&self) -> Self {
         Self {
@@ -93,7 +99,7 @@ impl<T: Element> Field<T> {
         }
     }
     /// Declare exact ordered extents. An empty shape represents a single scalar.
-    pub fn new(shape: impl Into<Box<[usize]>>) -> Result<Self> {
+    pub(crate) fn new(manifest: crate::Manifest, shape: impl Into<Box<[usize]>>) -> Result<Self> {
         let shape = shape.into();
         let len = shape
             .iter()
@@ -103,6 +109,7 @@ impl<T: Element> Field<T> {
             .map_err(|_| Error::SizeOverflow)?
             .size();
         let desc = Descriptor {
+            manifest,
             id: Id::new(),
             shape,
             len,
@@ -183,13 +190,13 @@ impl Inputs {
     ///
     /// ```compile_fail
     /// use staged_compute::{Field, Inputs};
-    /// let x = Field::<f64>::new([2]).unwrap();
+    /// let x = staged_compute::Precision::Double.prepare(|m| m.field(staged_compute::Counter, [2])).unwrap();
     /// Inputs::new().bind(&x, [1_f32, 2_f32]).unwrap();
     /// ```
     ///
     /// ```compile_fail
     /// use staged_compute::{Field, Inputs};
-    /// let bytes = Field::<u8>::new([2]).unwrap();
+    /// let bytes = staged_compute::Precision::Double.prepare(|m| m.field(staged_compute::Label, [2])).unwrap();
     /// Inputs::new().bind(&bytes, String::from("hi")).unwrap();
     /// ```
     pub fn bind<T: Element>(&mut self, field: &Field<T>, source: impl Source<T>) -> Result<()> {

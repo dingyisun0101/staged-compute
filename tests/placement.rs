@@ -11,35 +11,37 @@ impl DeviceBlock for Broken {
 
 #[test]
 fn grant_projection_and_failed_batch_recovery() -> Result<()> {
-    let mut x = Field::<u32>::new([2])?;
-    let mut y = Field::<u32>::new([2])?;
-    let p = Field::<u32>::new([])?;
+    let mut x = support::manifest().field(support::record::<u32>(), [2])?;
+    let mut y = support::manifest().field(support::record::<u32>(), [2])?;
+    let p = support::manifest().field(support::record::<u32>(), [])?;
     let key = ReductionKey::default();
-    let sum = Measurement::new("sum", (&x, &y, &p), |(x, _, _)| Ok(x.iter().sum::<u32>()))
+    let sum = support::manifest()
+        .measure("sum", (&x, &y, &p), |(x, _, _)| Ok(x.iter().sum::<u32>()))
         .with_device_reduction(&key);
-    let mut fields = DeviceBindings::<Broken>::new("mock", 2, 64);
+    let mut fields = support::manifest().device::<Broken>("mock", 2, 64);
     let a = fields.state(&x, [2], |g| Ok(g.0.clone()))?;
     let b = fields.state(&y, [2], |g| Ok(g.1.clone()))?;
     fields.input(&p, [])?;
     fields.reduction(&key, (&x, &y, &p), |g| Ok(g.0.iter().sum()))?;
-    let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
-        a.overwrite_pair(
-            &mut b,
-            "pair",
-            &p,
-            Tile {
-                sites: 2.try_into().unwrap(),
-                steps: 1.try_into().unwrap(),
-            },
-            |_, _, _, _, _| Err(Error::Kernel("host")),
-        )
-    })?
-    .with_device_block(
-        fields,
-        || Ok(()),
-        move |_, inputs| Ok(Broken(inputs.get(&a)?.to_vec(), inputs.get(&b)?.to_vec())),
-    )?;
-    let program = Program::declare().transition(step).retain(&sum);
+    let step = support::manifest()
+        .simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+            a.overwrite_pair(
+                &mut b,
+                "pair",
+                &p,
+                Tile {
+                    sites: 2.try_into().unwrap(),
+                    steps: 1.try_into().unwrap(),
+                },
+                |_, _, _, _, _| Err(Error::Kernel("host")),
+            )
+        })?
+        .with_device_block(
+            fields,
+            || Ok(()),
+            move |_, inputs| Ok(Broken(inputs.get(&a)?.to_vec(), inputs.get(&b)?.to_vec())),
+        )?;
+    let program = support::manifest().program().transition(step).retain(&sum);
     let explicit = program.prepare(&ExecutionContext::declare().prefer_gpu())?;
     assert_eq!(explicit.placement(), Some(Gpu));
     assert_eq!(explicit.projected_costs(), None);
@@ -131,9 +133,10 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
     run.restore(&saved)?;
     assert_eq!(run.observe(&x)?, [1, 2]);
 
-    let other = Measurement::new("sum", (&x, &y, &p), |_| Ok(42_u32))
+    let other = support::manifest()
+        .measure("sum", (&x, &y, &p), |_| Ok(42_u32))
         .with_device_reduction(&ReductionKey::default());
-    let incompatible = Program::declare().retain(&other);
+    let incompatible = support::manifest().program().retain(&other);
     let prefer_gpu = context.clone().select_device(Preferred(Gpu));
     let choices = [("host only", &incompatible), ("resident", &program)];
     let automatic = prefer_gpu.prepare_alternatives(Automatic, choices, |k, _| {
@@ -166,14 +169,14 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
 #[cfg(feature = "parallel")]
 #[test]
 fn failed_tile_replays_only_before_the_first_bad_step() -> Result<()> {
-    let mut x = Field::<u32>::new([7])?;
-    let mut y = Field::<u32>::new([7])?;
-    let p = Field::<u32>::new([])?;
+    let mut x = support::manifest().field(support::record::<u32>(), [7])?;
+    let mut y = support::manifest().field(support::record::<u32>(), [7])?;
+    let p = support::manifest().field(support::record::<u32>(), [])?;
     let tile = Tile {
         sites: 3.try_into().unwrap(),
         steps: 8.try_into().unwrap(),
     };
-    let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+    let step = support::manifest().simultaneous((&mut x, &mut y), |(mut a, mut b)| {
         a.overwrite_pair(
             &mut b,
             "both",
@@ -192,7 +195,10 @@ fn failed_tile_replays_only_before_the_first_bad_step() -> Result<()> {
         )
     })?;
     let ctx = ExecutionContext::declare().cpu_workers(2.try_into().unwrap())?;
-    let plan = Program::declare().transition(step).prepare(&ctx)?;
+    let plan = support::manifest()
+        .program()
+        .transition(step)
+        .prepare(&ctx)?;
     let mut data = Inputs::new();
     data.bind(&x, [0; 7])?;
     data.bind(&y, [1; 7])?;
@@ -210,3 +216,5 @@ fn failed_tile_replays_only_before_the_first_bad_step() -> Result<()> {
     assert!(run.is_valid());
     Ok(())
 }
+
+mod support;

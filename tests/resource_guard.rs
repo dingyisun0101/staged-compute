@@ -1,5 +1,5 @@
 //! Admission belongs to every resource-bearing descendant, independent of Workflow.
-use staged_compute::{ExecutionContext, Field, Inputs, Program, Result, Transition};
+use staged_compute::{ExecutionContext, Inputs, Result};
 use std::sync::Arc;
 
 #[test]
@@ -12,14 +12,15 @@ fn plans_and_local_snapshots_retain_guards_but_bytes_do_not() -> Result<()> {
         .with_resource_guard(gpu);
     #[cfg(feature = "parallel")]
     let context = context.cpu_workers(2.try_into().unwrap())?;
-    let mut value = Field::<u64>::new([1])?;
-    let step = Transition::ordered(&mut value, |mut state| {
+    let mut value = support::manifest().field(support::record::<u64>(), [1])?;
+    let step = support::manifest().ordered(&mut value, |mut state| {
         state.update("increment", |old, next| {
             next[0] = old[0] + 1;
             Ok(())
         })
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&context.clone())?;
     drop(context);
@@ -48,7 +49,9 @@ fn preparation_failure_does_not_leak_reservation() {
     let guard = Arc::new(());
     let weak = Arc::downgrade(&guard);
     let context = ExecutionContext::declare().with_resource_guard(guard);
-    assert!(Program::declare().prepare(&context).is_err());
+    assert!(support::manifest().program().prepare(&context).is_err());
     drop(context);
     assert!(weak.upgrade().is_none());
 }
+
+mod support;

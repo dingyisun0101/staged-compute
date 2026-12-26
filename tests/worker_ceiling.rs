@@ -36,15 +36,16 @@ fn grant(ceiling: usize) -> Result<ExecutionContext> {
 }
 
 fn rows(items: usize) -> Result<Program> {
-    let mut x = Field::<u32>::new([items])?;
-    let step = Transition::ordered(&mut x, |mut x| {
-        x.update("copy", |a, b| {
-            b.copy_from_slice(a);
-            Ok(())
-        })
-    })?
-    .with_cpu_workload("rows", items)?;
-    Ok(Program::declare().transition(step))
+    let mut x = support::manifest().field(support::record::<u32>(), [items])?;
+    let step = support::manifest()
+        .ordered(&mut x, |mut x| {
+            x.update("copy", |a, b| {
+                b.copy_from_slice(a);
+                Ok(())
+            })
+        })?
+        .with_cpu_workload("rows", items)?;
+    Ok(support::manifest().program().transition(step))
 }
 
 #[test]
@@ -154,49 +155,53 @@ fn inconsistent_profiles_cannot_supply_a_serial_reference() -> Result<()> {
 fn shared_pool_obeys_each_plan_and_keeps_the_first_failure() -> Result<()> {
     let ctx = grant(4)?;
     for (items, expected) in [(8, 2), (16, 3), (64, 4), (4, 1)] {
-        let mut x = Field::<usize>::new([37])?;
-        let mut y = Field::<usize>::new([37])?;
-        let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
-            a.overwrite_pair_with(
-                &mut b,
-                "two passes",
-                (),
-                move |(x, _), (), (a, b), parts| {
-                    assert_eq!(parts.workers(), expected);
-                    assert_eq!(parts.is_parallel(), expected > 1);
-                    if parts.is_parallel() {
-                        assert_eq!(rayon::current_num_threads(), 4);
-                    }
-                    let active = AtomicUsize::new(0);
-                    parts.for_each_pair(a, b, count(2), |start, a, b| {
-                        assert!(active.fetch_add(1, SeqCst) < expected);
-                        for (i, (v, w)) in a.iter_mut().zip(b).enumerate() {
-                            *v = x[start + i] + 1;
-                            *w = start + i;
+        let mut x = support::manifest().field(support::record::<usize>(), [37])?;
+        let mut y = support::manifest().field(support::record::<usize>(), [37])?;
+        let step = support::manifest()
+            .simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+                a.overwrite_pair_with(
+                    &mut b,
+                    "two passes",
+                    (),
+                    move |(x, _), (), (a, b), parts| {
+                        assert_eq!(parts.workers(), expected);
+                        assert_eq!(parts.is_parallel(), expected > 1);
+                        if parts.is_parallel() {
+                            assert_eq!(rayon::current_num_threads(), 4);
                         }
-                        active.fetch_sub(1, SeqCst);
-                        Ok(())
-                    })?;
-                    assert_eq!(active.load(SeqCst), 0);
-                    parts.for_each(b, count(3), |start, values| {
-                        for (i, v) in values.iter_mut().enumerate() {
-                            let k = start + i;
-                            if a[k] == 3 {
-                                match k {
-                                    4 => return Err(Error::Kernel("first")),
-                                    9 | 34 => return Err(Error::Kernel("later")),
-                                    _ => {}
-                                }
+                        let active = AtomicUsize::new(0);
+                        parts.for_each_pair(a, b, count(2), |start, a, b| {
+                            assert!(active.fetch_add(1, SeqCst) < expected);
+                            for (i, (v, w)) in a.iter_mut().zip(b).enumerate() {
+                                *v = x[start + i] + 1;
+                                *w = start + i;
                             }
-                            *v += a[k];
-                        }
-                        Ok(())
-                    })
-                },
-            )
-        })?
-        .with_cpu_workload("rows", items)?;
-        let plan = Program::declare().transition(step).prepare(&ctx.clone())?;
+                            active.fetch_sub(1, SeqCst);
+                            Ok(())
+                        })?;
+                        assert_eq!(active.load(SeqCst), 0);
+                        parts.for_each(b, count(3), |start, values| {
+                            for (i, v) in values.iter_mut().enumerate() {
+                                let k = start + i;
+                                if a[k] == 3 {
+                                    match k {
+                                        4 => return Err(Error::Kernel("first")),
+                                        9 | 34 => return Err(Error::Kernel("later")),
+                                        _ => {}
+                                    }
+                                }
+                                *v += a[k];
+                            }
+                            Ok(())
+                        })
+                    },
+                )
+            })?
+            .with_cpu_workload("rows", items)?;
+        let plan = support::manifest()
+            .program()
+            .transition(step)
+            .prepare(&ctx.clone())?;
         let mut data = Inputs::new();
         data.bind(&x, [0; 37])?;
         data.bind(&y, [0; 37])?;
@@ -214,32 +219,36 @@ fn shared_pool_obeys_each_plan_and_keeps_the_first_failure() -> Result<()> {
 #[test]
 fn bounded_tiling_retains_batch_boundaries_and_empty_outputs() -> Result<()> {
     for len in [0, 37] {
-        let mut x = Field::<u32>::new([len])?;
-        let mut y = Field::<u32>::new([len])?;
-        let parameter = Field::new([])?;
-        let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
-            a.overwrite_pair(
-                &mut b,
-                "tile",
-                &parameter,
-                Tile {
-                    sites: count(3),
-                    steps: 4.try_into().unwrap(),
-                },
-                |(x, y), scale, start, steps, (a, b)| {
-                    assert!(!a.is_empty());
-                    assert!(a.len() <= 3 && start.is_multiple_of(3));
-                    assert_eq!(steps, 4);
-                    for i in 0..a.len() {
-                        a[i] = x[start + i] + u32::from(steps);
-                        b[i] = y[start + i] + scale * u32::from(steps);
-                    }
-                    Ok(())
-                },
-            )
-        })?
-        .with_cpu_workload("rows", 8)?;
-        let plan = Program::declare().transition(step).prepare(&grant(4)?)?;
+        let mut x = support::manifest().field(support::record::<u32>(), [len])?;
+        let mut y = support::manifest().field(support::record::<u32>(), [len])?;
+        let parameter = support::manifest().field(support::record(), [])?;
+        let step = support::manifest()
+            .simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+                a.overwrite_pair(
+                    &mut b,
+                    "tile",
+                    &parameter,
+                    Tile {
+                        sites: count(3),
+                        steps: 4.try_into().unwrap(),
+                    },
+                    |(x, y), scale, start, steps, (a, b)| {
+                        assert!(!a.is_empty());
+                        assert!(a.len() <= 3 && start.is_multiple_of(3));
+                        assert_eq!(steps, 4);
+                        for i in 0..a.len() {
+                            a[i] = x[start + i] + u32::from(steps);
+                            b[i] = y[start + i] + scale * u32::from(steps);
+                        }
+                        Ok(())
+                    },
+                )
+            })?
+            .with_cpu_workload("rows", 8)?;
+        let plan = support::manifest()
+            .program()
+            .transition(step)
+            .prepare(&grant(4)?)?;
         assert_eq!(plan.cpu_workers(), Some(2));
         let mut data = Inputs::new();
         data.bind(&x, vec![0; len])?;
@@ -252,3 +261,5 @@ fn bounded_tiling_retains_batch_boundaries_and_empty_outputs() -> Result<()> {
     }
     Ok(())
 }
+
+mod support;

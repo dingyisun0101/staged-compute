@@ -1,23 +1,25 @@
 //! Inspect allocation identity internally without exposing mutable buffers to users.
 
-use crate::{
-    ExecutionContext, Field, Inputs, Measurement, Program, Result, Transition, read::slice,
-};
+use crate::{ExecutionContext, Inputs, Result, read::slice};
 
 #[test]
 fn move_transfers_the_binding_and_steps_recycle_storage() -> Result<()> {
-    let mut field = Field::<i32>::new([3])?;
+    let mut field = crate::Precision::Double.prepare(|m| m).field(Signed, [3])?;
     let original = vec![1, 2, 3];
     let address = original.as_ptr();
     let mut inputs = Inputs::new();
     inputs.bind(&field, original)?;
-    let update = Transition::ordered(&mut field, |mut state| {
-        state.update("copy", |x, out| {
-            out.copy_from_slice(x);
-            Ok(())
-        })
-    })?;
-    let plan = Program::declare()
+    let update = crate::Precision::Double
+        .prepare(|m| m)
+        .ordered(&mut field, |mut state| {
+            state.update("copy", |x, out| {
+                out.copy_from_slice(x);
+                Ok(())
+            })
+        })?;
+    let plan = crate::Precision::Double
+        .prepare(|m| m)
+        .program()
         .transition(update)
         .prepare(&ExecutionContext::declare())?;
     let borrowed = plan.instantiate(&inputs)?;
@@ -38,9 +40,14 @@ fn move_transfers_the_binding_and_steps_recycle_storage() -> Result<()> {
 
 #[test]
 fn retention_only_registers_its_inputs_and_cannot_create_writes() -> Result<()> {
-    let x = Field::<i64>::new([1])?;
-    let initial = Measurement::new("snapshot", &x, |v| Ok(v[0])).at_initialization();
-    let plan = Program::declare()
+    let x = crate::Precision::Double.prepare(|m| m).field(Wide, [1])?;
+    let initial = crate::Precision::Double
+        .prepare(|m| m)
+        .measure("snapshot", &x, |v| Ok(v[0]))
+        .at_initialization();
+    let plan = crate::Precision::Double
+        .prepare(|m| m)
+        .program()
         .retain(&initial)
         .prepare(&ExecutionContext::declare())?;
     assert_eq!(plan.state_count(), 0);
@@ -81,15 +88,23 @@ fn ceiling_provisions_only_the_largest_eligible_pool_and_shares_it() -> Result<(
     let pool = ctx.pool.as_ref().unwrap();
     assert_eq!(pool.current_num_threads(), 4);
     for (items, workers) in [(4, 2), (16, 4)] {
-        let mut field = Field::<i32>::new([items])?;
-        let step = Transition::ordered(&mut field, |mut x| {
-            x.update("copy", |a, b| {
-                b.copy_from_slice(a);
-                Ok(())
-            })
-        })?
-        .with_cpu_workload("work", items)?;
-        let plan = Program::declare().transition(step).prepare(&ctx.clone())?;
+        let mut field = crate::Precision::Double
+            .prepare(|m| m)
+            .field(Signed, [items])?;
+        let step = crate::Precision::Double
+            .prepare(|m| m)
+            .ordered(&mut field, |mut x| {
+                x.update("copy", |a, b| {
+                    b.copy_from_slice(a);
+                    Ok(())
+                })
+            })?
+            .with_cpu_workload("work", items)?;
+        let plan = crate::Precision::Double
+            .prepare(|m| m)
+            .program()
+            .transition(step)
+            .prepare(&ctx.clone())?;
         assert_eq!(plan.cpu_workers(), Some(workers));
         assert!(Arc::ptr_eq(pool, plan.inner.pool.as_ref().unwrap()));
     }
@@ -97,3 +112,19 @@ fn ceiling_provisions_only_the_largest_eligible_pool_and_shares_it() -> Result<(
     assert!(caller.pool.is_none());
     Ok(())
 }
+
+struct Signed;
+struct Wide;
+impl StorageDomain for Signed {
+    type Value = i32;
+    fn precision(&self) -> Option<Precision> {
+        None
+    }
+}
+impl StorageDomain for Wide {
+    type Value = i64;
+    fn precision(&self) -> Option<Precision> {
+        None
+    }
+}
+use crate::{Precision, StorageDomain};

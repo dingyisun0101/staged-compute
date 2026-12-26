@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.5.0 · 2026-12-26
+
+Breaking change. Resolve the model through `Executor::manifest` or `Precision::prepare`. Use `specialize!` for real arithmetic. Direct constructors for fields, transitions, measurements, programs and device bindings are private. Custom executors supply their manifest. See the README and contract for migration examples.
+
 ## 0.4.0 · 2026-12-26
 
 Use `Executor` and `Evolution` in models shared between standalone and managed hosts. `Program::start` is the one-run path. Placement preferences and requirements support unpriced GPU admission. `Run::execution_report` distinguishes selected devices, provider and confirmed steps. `CheckpointSchema::comparison_key` validates exact state equality across providers without relaxing the restore contract.

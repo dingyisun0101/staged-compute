@@ -2,9 +2,9 @@
 use staged_compute::*;
 
 fn run(ctx: ExecutionContext) -> Result<()> {
-    let mut x = Field::<u64>::new([11])?;
-    let mut y = Field::<u32>::new([11])?;
-    let step = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+    let mut x = support::manifest().field(support::record::<u64>(), [11])?;
+    let mut y = support::manifest().field(support::record::<u32>(), [11])?;
+    let step = support::manifest().simultaneous((&mut x, &mut y), |(mut a, mut b)| {
         a.overwrite_pair_with(&mut b, "passes", (), |(x, y), (), (a, b), pool| {
             let n = 4.try_into().unwrap();
             assert_eq!(
@@ -33,7 +33,10 @@ fn run(ctx: ExecutionContext) -> Result<()> {
             })
         })
     })?;
-    let plan = Program::declare().transition(step).prepare(&ctx)?;
+    let plan = support::manifest()
+        .program()
+        .transition(step)
+        .prepare(&ctx)?;
     let mut data = Inputs::new();
     data.bind(&x, [0; 11])?;
     data.bind(&y, [0; 11])?;
@@ -59,9 +62,9 @@ fn parallel_passes() -> Result<()> {
 
 #[test]
 fn single_operation_replays_a_failed_batch_before_publication() -> Result<()> {
-    let mut x = Field::<u64>::new([3])?;
-    let mut t = Field::<u64>::new([])?;
-    let step = Transition::simultaneous((&mut x, &mut t), |(mut a, mut b)| {
+    let mut x = support::manifest().field(support::record::<u64>(), [3])?;
+    let mut t = support::manifest().field(support::record::<u64>(), [])?;
+    let step = support::manifest().simultaneous((&mut x, &mut t), |(mut a, mut b)| {
         a.overwrite_pair_steps_with(
             &mut b,
             "local",
@@ -79,7 +82,8 @@ fn single_operation_replays_a_failed_batch_before_publication() -> Result<()> {
             },
         )
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare())?;
     let mut data = Inputs::new();
@@ -93,3 +97,5 @@ fn single_operation_replays_a_failed_batch_before_publication() -> Result<()> {
     assert_eq!(run.observe(&t)?, [11]);
     Ok(())
 }
+
+mod support;

@@ -3,19 +3,20 @@ use staged_compute::*;
 use std::cell::Cell;
 
 fn copy_program<T: Element>(x: &mut Field<T>) -> Result<Program> {
-    let step = Transition::ordered(x, |mut s| {
+    let manifest = x.manifest();
+    let step = manifest.ordered(x, |mut s| {
         s.update("copy", |a, b| {
             b.copy_from_slice(a);
             Ok(())
         })
     })?;
-    Ok(Program::declare().transition(step))
+    Ok(manifest.program().transition(step))
 }
 
 #[test]
 fn choice_precedes_binding_and_remains_fixed() -> Result<()> {
-    let mut single = Field::<f32>::new([5])?;
-    let mut double = Field::<f64>::new([5])?;
+    let mut single = Precision::Single.prepare(|m| m.field(support::record::<f32>(), [5]))?;
+    let mut double = support::manifest().field(support::record::<f64>(), [5])?;
     let a = copy_program(&mut single)?;
     let b = copy_program(&mut double)?;
     let variants = [(64, &b), (32, &a)];
@@ -84,7 +85,7 @@ fn choice_precedes_binding_and_remains_fixed() -> Result<()> {
 
 #[test]
 fn infeasible_device_cannot_win_on_cost() -> Result<()> {
-    let mut x = Field::<u32>::new([3])?;
+    let mut x = support::manifest().field(support::record::<u32>(), [3])?;
     let a = copy_program(&mut x)?.select_device(Required(Gpu));
     let b = copy_program(&mut x)?;
     let ctx = ExecutionContext::declare();
@@ -107,7 +108,7 @@ fn infeasible_device_cannot_win_on_cost() -> Result<()> {
 
 #[test]
 fn declaration_failures_are_reported_without_costing_or_relaxing_requirements() -> Result<()> {
-    let mut x = Field::<f64>::new([1])?;
+    let mut x = support::manifest().field(support::record::<f64>(), [1])?;
     let program = copy_program(&mut x)?;
     let rejected = Error::Kernel("unsupported literal");
     let choices = || [(32, Err(rejected.clone())), (64, Ok(&program))];
@@ -131,3 +132,5 @@ fn declaration_failures_are_reported_without_costing_or_relaxing_requirements() 
     ));
     Ok(())
 }
+
+mod support;

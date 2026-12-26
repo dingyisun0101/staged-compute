@@ -18,11 +18,12 @@ pub(super) struct Entry {
 ///
 /// ```
 /// use staged_compute::{ExecutionContext, Field, Inputs, Program, Transition};
-/// let mut x = Field::<u32>::new([1])?;
-/// let step = Transition::ordered(&mut x, |mut state| {
+/// let manifest = staged_compute::Precision::Double.prepare(|m|m);
+/// let mut x = manifest.field(staged_compute::Counter, [1])?;
+/// let step = manifest.ordered(&mut x, |mut state| {
 ///     state.update("increment", |old, next| { next[0] = old[0] + 1; Ok(()) })
 /// })?;
-/// let program = Program::declare().transition(step);
+/// let program = manifest.program().transition(step);
 /// let context = ExecutionContext::declare();
 /// let plan = program.prepare(&context)?;
 /// let mut inputs = Inputs::new();

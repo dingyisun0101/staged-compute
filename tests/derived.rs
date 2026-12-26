@@ -3,23 +3,24 @@ use staged_compute::*;
 
 #[test]
 fn array_results_are_independent_and_accounted_for() -> Result<()> {
-    let mut x = Field::<i32>::new([2])?;
-    let y = Field::<u32>::new([2])?;
+    let mut x = support::manifest().field(support::record::<i32>(), [2])?;
+    let y = support::manifest().field(support::record::<u32>(), [2])?;
     let data = (x.reader(), (y.reader(), (x.reader(), ())));
-    let value = Measurement::array(
-        "difference",
-        data,
-        2,
-        |(x, (y, (again, ()))), out: &mut [i64]| {
-            for i in 0..out.len() {
-                out[i] = i64::from(x[i]) + i64::from(again[i]) - i64::from(y[i]);
-            }
-            Ok(())
-        },
-    )?
-    .with_operations(vec!["widen", "add", "subtract"]);
+    let value = support::manifest()
+        .array(
+            "difference",
+            data,
+            2,
+            |(x, (y, (again, ()))), out: &mut [i64]| {
+                for i in 0..out.len() {
+                    out[i] = i64::from(x[i]) + i64::from(again[i]) - i64::from(y[i]);
+                }
+                Ok(())
+            },
+        )?
+        .with_operations(vec!["widen", "add", "subtract"]);
     let initial = value.at_initialization();
-    let step = Transition::ordered(&mut x, |mut x| {
+    let step = support::manifest().ordered(&mut x, |mut x| {
         x.update_chain(vec!["add", "multiply"], (), |a, (), out| {
             for (result, v) in out.iter_mut().zip(a) {
                 *result = (*v + 1) * 2;
@@ -27,7 +28,8 @@ fn array_results_are_independent_and_accounted_for() -> Result<()> {
             Ok(())
         })
     })?;
-    let program = Program::declare()
+    let program = support::manifest()
+        .program()
         .transition(step)
         .retain(&value)
         .retain(&initial);
@@ -64,7 +66,7 @@ fn array_results_are_independent_and_accounted_for() -> Result<()> {
 #[test]
 fn reject_overflowing_results_before_evaluation() {
     assert!(matches!(
-        Measurement::<Vec<u64>>::array("large", (), usize::MAX, |(), _| unreachable!()),
+        support::manifest().array::<u64, _>("large", (), usize::MAX, |(), _| unreachable!()),
         Err(Error::SizeOverflow)
     ));
 }
@@ -78,8 +80,8 @@ fn consumer_target_keeps_its_metadata_tied_to_the_field() -> Result<()> {
             (scope.bind(&mut self.0), self.1)
         }
     }
-    let mut series = Series(Field::new([2])?, 7);
-    let step = Transition::ordered(&mut series, |(mut state, scale)| {
+    let mut series = Series(support::manifest().field(support::record(), [2])?, 7);
+    let step = support::manifest().ordered(&mut series, |(mut state, scale)| {
         state.update("scale", move |values, out| {
             for (v, slot) in values.iter().zip(out) {
                 *slot = v * scale;
@@ -87,7 +89,8 @@ fn consumer_target_keeps_its_metadata_tied_to_the_field() -> Result<()> {
             Ok(())
         })
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare())?;
     let mut data = Inputs::new();
@@ -97,3 +100,5 @@ fn consumer_target_keeps_its_metadata_tied_to_the_field() -> Result<()> {
     assert_eq!(run.observe(&series.0)?, [14, 21]);
     Ok(())
 }
+
+mod support;

@@ -1,7 +1,6 @@
 //! Public checkpoint API across independently declared programs.
 use staged_compute::{
-    CheckpointSchema, Element, Error, ExecutionContext, Field, Inputs, Measurement, Plan, Program,
-    Result, Transition,
+    CheckpointSchema, Element, Error, ExecutionContext, Field, Inputs, Measurement, Plan, Result,
 };
 
 struct Counter {
@@ -18,29 +17,31 @@ impl Counter {
     // Reversing retained declarations changes both the plan's field slots
     // and snapshot positions. The logical data and operations stay the same.
     fn new(reverse: bool) -> Result<Self> {
-        let mut value = Field::<u64>::new([])?;
-        let delta = Field::<u64>::new([])?;
-        let flags = Field::<bool>::new([2])?;
-        let samples = Field::<f64>::new([3])?;
-        let baseline = Measurement::new("first", (&value, &flags), |(x, f)| {
-            if x[0] != 7 || !f[0] {
-                return Err(Error::Kernel("initializer rerun"));
-            }
-            Ok(x[0])
-        })
-        .at_initialization();
-        let history = Measurement::array("history", &samples, 3, |x, out| {
-            out.copy_from_slice(x);
-            Ok(())
-        })?
-        .at_initialization();
-        let step = Transition::ordered(&mut value, |mut x| {
+        let mut value = support::manifest().field(support::record::<u64>(), [])?;
+        let delta = support::manifest().field(support::record::<u64>(), [])?;
+        let flags = support::manifest().field(support::record::<bool>(), [2])?;
+        let samples = support::manifest().field(support::record::<f64>(), [3])?;
+        let baseline = support::manifest()
+            .measure("first", (&value, &flags), |(x, f)| {
+                if x[0] != 7 || !f[0] {
+                    return Err(Error::Kernel("initializer rerun"));
+                }
+                Ok(x[0])
+            })
+            .at_initialization();
+        let history = support::manifest()
+            .array("history", &samples, 3, |x, out| {
+                out.copy_from_slice(x);
+                Ok(())
+            })?
+            .at_initialization();
+        let step = support::manifest().ordered(&mut value, |mut x| {
             x.update_with("advance", &delta, |old, d, out| {
                 out[0] = old[0] + d[0];
                 Ok(())
             })
         })?;
-        let program = Program::declare().transition(step);
+        let program = support::manifest().program().transition(step);
         let program = if reverse {
             program.retain(&history).retain(&baseline)
         } else {
@@ -178,14 +179,16 @@ fn incomplete_schema_damage_and_unknown_data_never_publish() -> Result<()> {
 }
 
 fn identity<T: Element>(shape: [usize; 2], operation: &'static str) -> Result<(Field<T>, Plan)> {
-    let mut field = Field::<T>::new(shape)?;
-    let update = Transition::ordered(&mut field, |mut s| {
+    let selected = staged_compute::Precision::Single.prepare(|m| m);
+    let mut field = selected.field(support::record::<T>(), shape)?;
+    let update = selected.ordered(&mut field, |mut s| {
         s.update(operation, |x, out| {
             out.copy_from_slice(x);
             Ok(())
         })
     })?;
-    let plan = Program::declare()
+    let plan = selected
+        .program()
         .transition(update)
         .prepare(&ExecutionContext::declare())?;
     Ok((field, plan))
@@ -247,8 +250,8 @@ fn matching_byte_lengths_cannot_override_scientific_identity() -> Result<()> {
 
 #[test]
 fn changing_a_read_version_or_exchanging_equal_fields_is_incompatible() -> Result<()> {
-    let mut left = Field::<i32>::new([1])?;
-    let mut right = Field::<i32>::new([1])?;
+    let mut left = support::manifest().field(support::record::<i32>(), [1])?;
+    let mut right = support::manifest().field(support::record::<i32>(), [1])?;
     let declare = |(mut a, mut b): (
         staged_compute::State<'_, i32>,
         staged_compute::State<'_, i32>,
@@ -262,10 +265,11 @@ fn changing_a_read_version_or_exchanging_equal_fields_is_incompatible() -> Resul
             Ok(())
         })
     };
-    let ordered = Transition::ordered((&mut left, &mut right), declare)?;
-    let simultaneous = Transition::simultaneous((&mut left, &mut right), declare)?;
+    let ordered = support::manifest().ordered((&mut left, &mut right), declare)?;
+    let simultaneous = support::manifest().simultaneous((&mut left, &mut right), declare)?;
     let build = |t| {
-        Program::declare()
+        support::manifest()
+            .program()
             .transition(t)
             .prepare(&ExecutionContext::declare())
     };
@@ -315,3 +319,5 @@ fn comparison_is_checked_and_cannot_be_imported() -> Result<()> {
     assert_eq!(schema.comparison_key(&wire), Err(Error::InvalidCheckpoint));
     Ok(())
 }
+
+mod support;

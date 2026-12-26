@@ -74,6 +74,7 @@ pub(crate) enum ReductionTarget<'a> {
 /// Declare all dependencies of a resident block, in any order. Readback
 /// functions run only for a requested observation or checkpoint.
 pub struct DeviceBindings<B: DeviceBlock> {
+    manifest: crate::Manifest,
     owner: Id,
     name: &'static str,
     items: usize,
@@ -88,8 +89,14 @@ pub struct DeviceBindings<B: DeviceBlock> {
 impl<B: DeviceBlock> DeviceBindings<B> {
     /// Use a stable provider name, the number of work items for the whole
     /// block's cost projection and all per-run device and scratch bytes.
-    pub fn new(name: &'static str, items: usize, bytes: usize) -> Self {
+    pub(crate) fn new(
+        manifest: crate::Manifest,
+        name: &'static str,
+        items: usize,
+        bytes: usize,
+    ) -> Self {
         Self {
+            manifest,
             owner: Id::new(),
             name,
             items,
@@ -149,6 +156,9 @@ impl<B: DeviceBlock> DeviceBindings<B> {
         shape: &[usize],
         read: Option<Readback<B>>,
     ) -> Result<DeviceField<T>> {
+        if !self.manifest.compatible(field.manifest()) {
+            return Err(Error::IncompatibleProvider);
+        }
         if field.shape() != shape {
             return Err(Error::ShapeMismatch);
         }

@@ -3,8 +3,8 @@ use staged_compute::*;
 
 #[test]
 fn the_grant_covers_live_tables_and_idle_storage_can_be_repurposed() -> Result<()> {
-    let mut x = Field::<u32>::new([1])?;
-    let operation = Transition::ordered(&mut x, |mut x| {
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
+    let operation = support::manifest().ordered(&mut x, |mut x| {
         x.update_with_workspace(
             "variable rows",
             (),
@@ -57,7 +57,7 @@ fn the_grant_covers_live_tables_and_idle_storage_can_be_repurposed() -> Result<(
             },
         )
     })?;
-    let program = Program::declare().transition(operation);
+    let program = support::manifest().program().transition(operation);
     assert!(matches!(
         program.prepare(&ExecutionContext::declare().memory_limit(23)),
         Err(Error::MemoryLimit {
@@ -80,9 +80,9 @@ fn the_grant_covers_live_tables_and_idle_storage_can_be_repurposed() -> Result<(
 
 #[test]
 fn optional_storage_preserves_the_result_and_mandatory_failure_rolls_back() -> Result<()> {
-    let mut x = Field::<u64>::new([1])?;
-    let mut y = Field::<u64>::new([1])?;
-    let step = Transition::ordered((&mut x, &mut y), |(mut x, mut y)| {
+    let mut x = support::manifest().field(support::record::<u64>(), [1])?;
+    let mut y = support::manifest().field(support::record::<u64>(), [1])?;
+    let step = support::manifest().ordered((&mut x, &mut y), |(mut x, mut y)| {
         x.update("first", |old, next| {
             next[0] = old[0] + 1;
             Ok(())
@@ -113,7 +113,8 @@ fn optional_storage_preserves_the_result_and_mandatory_failure_rolls_back() -> R
             },
         )
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare())?;
     let mut inputs = Inputs::new();
@@ -143,8 +144,8 @@ fn optional_storage_preserves_the_result_and_mandatory_failure_rolls_back() -> R
 
 #[test]
 fn invalid_layout_is_distinct_from_a_zero_reservation() -> Result<()> {
-    let mut x = Field::<u8>::new([1])?;
-    let step = Transition::ordered(&mut x, |mut x| {
+    let mut x = support::manifest().field(support::record::<u8>(), [1])?;
+    let step = support::manifest().ordered(&mut x, |mut x| {
         x.update_with_workspace(
             "empty",
             (),
@@ -168,10 +169,13 @@ fn invalid_layout_is_distinct_from_a_zero_reservation() -> Result<()> {
             },
         )
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare().memory_limit(2))?;
     let mut inputs = Inputs::new();
     inputs.bind(&x, [0])?;
     plan.instantiate(inputs)?.execute()
 }
+
+mod support;

@@ -4,15 +4,16 @@
 //! See [Program] for preparation and [Plan::instantiate] for data ownership.
 //!
 //! ```
-//! use staged_compute::{ExecutionContext, Field, Inputs, Measurement, Program, Transition};
+//! use staged_compute::{ExecutionContext, Inputs};
 //!
-//! let mut x = Field::<i32>::new([3])?;
+//! let manifest = staged_compute::Precision::Double.prepare(|m|m);
+//! let mut x = manifest.field(staged_compute::Counter, [3])?;
 //! let mut inputs = Inputs::new();
 //! inputs.bind(&x, [1, 2, 3])?;
 //!
-//! let sum = Measurement::new("sum", &x, |values| Ok(values.iter().sum::<i32>()));
+//! let sum = manifest.measure("sum", &x, |values| Ok(values.iter().sum::<u64>()));
 //! let initial = sum.at_initialization();
-//! let increment = Transition::ordered(&mut x, |mut state| {
+//! let increment = manifest.ordered(&mut x, |mut state| {
 //!     state.update("increment", |old, next| {
 //!         for (source, target) in old.iter().zip(next) {
 //!             *target = source.checked_add(1).ok_or(staged_compute::Error::Kernel("overflow"))?;
@@ -21,7 +22,7 @@
 //!     })
 //! })?;
 //!
-//! let plan = Program::declare()
+//! let plan = manifest.program()
 //!     .transition(increment)
 //!     .retain(&initial)
 //!     .prepare(&ExecutionContext::declare())?;
@@ -40,6 +41,10 @@ mod error;
 mod execution;
 mod field;
 mod fixed;
+mod manifest;
+pub use manifest::{
+    Binding, Counter, Flag, Label, Manifest, Precision, Specialization, StorageDomain,
+};
 mod observe;
 mod plan;
 mod portable;

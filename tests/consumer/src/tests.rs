@@ -2,13 +2,13 @@
 
 use super::{exercise, increment};
 use staged_compute::{
-    Automatic, Cpu, Error, ExecutionContext, Field, Gpu, Inputs, Measurement, Plan, Preferred,
-    Program, Reason, Required, Result, Scope, Transition,
+    Automatic, Cpu, Error, ExecutionContext, Gpu, Inputs, Plan, Preferred, Reason, Required,
+    Result, Scope,
 };
 
 #[test]
 fn exact_shape_and_binding_identity() -> Result<()> {
-    let matrix = Field::<i32>::new([2, 3])?;
+    let matrix = support::manifest().field(support::record::<i32>(), [2, 3])?;
     let mut inputs = Inputs::new();
     assert_eq!(
         inputs.bind_shaped(&matrix, [3, 2], [0; 6]),
@@ -24,7 +24,7 @@ fn exact_shape_and_binding_identity() -> Result<()> {
         Err(Error::DuplicateBinding)
     );
     assert!(matches!(
-        Field::<u64>::new([usize::MAX, 2]),
+        support::manifest().field(support::record::<u64>(), [usize::MAX, 2]),
         Err(Error::SizeOverflow)
     ));
     Ok(())
@@ -38,23 +38,29 @@ fn standalone_consumer() -> Result<()> {
 
 #[test]
 fn inputs_follow_identities_across_slot_orders() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let mut y = Field::<i32>::new([1])?;
-    let z = Field::<i32>::new([1])?;
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<i32>(), [1])?;
+    let z = support::manifest().field(support::record::<i32>(), [1])?;
     let mut inputs = Inputs::new();
     inputs.bind(&y, [100])?;
     inputs.bind(&x, [5])?;
-    let left = Transition::ordered((&mut x, &mut y), |(mut a, mut b)| {
+    let left = support::manifest().ordered((&mut x, &mut y), |(mut a, mut b)| {
         a.update("x", increment)?;
         b.update("y", increment)
     })?;
-    let right = Transition::ordered((&mut y, &mut x), |(mut b, mut a)| {
+    let right = support::manifest().ordered((&mut y, &mut x), |(mut b, mut a)| {
         b.update("y", increment)?;
         a.update("x", increment)
     })?;
     let ctx = ExecutionContext::declare();
-    let first = Program::declare().transition(left).prepare(&ctx)?;
-    let second = Program::declare().transition(right).prepare(&ctx)?;
+    let first = support::manifest()
+        .program()
+        .transition(left)
+        .prepare(&ctx)?;
+    let second = support::manifest()
+        .program()
+        .transition(right)
+        .prepare(&ctx)?;
     assert_ne!(first.slot(&x), second.slot(&x));
     assert_eq!(first.slot(&z), None);
     let mut a = first.instantiate(&inputs)?;
@@ -76,8 +82,8 @@ fn inputs_follow_identities_across_slot_orders() -> Result<()> {
 #[test]
 fn ordered_and_simultaneous_read_different_versions() -> Result<()> {
     for ordered in [true, false] {
-        let mut x = Field::<i32>::new([1])?;
-        let mut y = Field::<i32>::new([1])?;
+        let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+        let mut y = support::manifest().field(support::record::<i32>(), [1])?;
         let mut input = Inputs::new();
         input.bind(&x, [2])?;
         input.bind(&y, [5])?;
@@ -92,11 +98,12 @@ fn ordered_and_simultaneous_read_different_versions() -> Result<()> {
             })
         };
         let group = if ordered {
-            Transition::ordered((&mut x, &mut y), build)?
+            support::manifest().ordered((&mut x, &mut y), build)?
         } else {
-            Transition::simultaneous((&mut x, &mut y), build)?
+            support::manifest().simultaneous((&mut x, &mut y), build)?
         };
-        let plan = Program::declare()
+        let plan = support::manifest()
+            .program()
             .transition(group)
             .prepare(&ExecutionContext::declare())?;
         assert_eq!(plan.state_count(), 2);
@@ -114,12 +121,12 @@ fn ordered_and_simultaneous_read_different_versions() -> Result<()> {
 
 #[test]
 fn group_boundaries_and_multiple_versions_publish_only_final_values() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let mut y = Field::<i32>::new([1])?;
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<i32>(), [1])?;
     let mut input = Inputs::new();
     input.bind(&x, [2])?;
     input.bind(&y, [7])?;
-    let swap = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+    let swap = support::manifest().simultaneous((&mut x, &mut y), |(mut a, mut b)| {
         a.update_with("copy y", b.read(), |_, y, out| {
             out.copy_from_slice(y);
             Ok(())
@@ -129,11 +136,12 @@ fn group_boundaries_and_multiple_versions_publish_only_final_values() -> Result<
             Ok(())
         })
     })?;
-    let twice = Transition::ordered(&mut x, |mut a| {
+    let twice = support::manifest().ordered(&mut x, |mut a| {
         a.update("first", increment)?;
         a.update("second", increment)
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(swap)
         .transition(twice)
         .prepare(&ExecutionContext::declare())?;
@@ -148,19 +156,20 @@ fn group_boundaries_and_multiple_versions_publish_only_final_values() -> Result<
 
 #[test]
 fn conflicting_writes_and_failed_declarations_leave_no_effects() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let conflict = Transition::simultaneous(&mut x, |mut a| {
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let conflict = support::manifest().simultaneous(&mut x, |mut a| {
         a.update("first", increment)?;
         a.update("second", increment)
     });
     assert!(matches!(conflict, Err(Error::ConflictingWrites)));
-    let failure = Transition::ordered(&mut x, |mut a| {
+    let failure = support::manifest().ordered(&mut x, |mut a| {
         a.update("first", increment)?;
         Err(Error::Kernel("could not build"))
     });
     assert!(matches!(failure, Err(Error::Kernel("could not build"))));
-    let valid = Transition::ordered(&mut x, |mut a| a.update("only", increment))?;
-    let plan = Program::declare()
+    let valid = support::manifest().ordered(&mut x, |mut a| a.update("only", increment))?;
+    let plan = support::manifest()
+        .program()
         .transition(valid)
         .prepare(&ExecutionContext::declare())?;
     assert_eq!(plan.instructions().len(), 1);
@@ -169,18 +178,18 @@ fn conflicting_writes_and_failed_declarations_leave_no_effects() -> Result<()> {
 
 #[test]
 fn shared_read_only_inputs_and_retained_history() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let mut y = Field::<i32>::new([1])?;
-    let scale = Field::<i32>::new([])?;
-    let flag = Field::<bool>::new([])?;
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<i32>(), [1])?;
+    let scale = support::manifest().field(support::record::<i32>(), [])?;
+    let flag = support::manifest().field(support::record::<bool>(), [])?;
     let mut inputs = Inputs::new();
     inputs.bind(&x, [1])?;
     inputs.bind(&y, [5])?;
     inputs.bind_shaped(&scale, [], [2])?;
     inputs.bind_shaped(&flag, [], [true])?;
-    let total = Measurement::new("total", (&x, &y), |(x, y)| Ok(x[0] + y[0]));
+    let total = support::manifest().measure("total", (&x, &y), |(x, y)| Ok(x[0] + y[0]));
     let initial = total.at_initialization();
-    let group = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+    let group = support::manifest().simultaneous((&mut x, &mut y), |(mut a, mut b)| {
         a.update_with("scale", (&scale, &flag), |x, (k, flag), out| {
             out[0] = if flag[0] { k[0] * x[0] } else { x[0] };
             Ok(())
@@ -190,7 +199,8 @@ fn shared_read_only_inputs_and_retained_history() -> Result<()> {
             Ok(())
         })
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(group)
         .retain(&initial)
         .retain(&initial)
@@ -213,8 +223,8 @@ fn shared_read_only_inputs_and_retained_history() -> Result<()> {
         run.observe(&total.at_initialization()),
         Err(Error::NotRetained)
     );
-    let extra = Field::<u16>::new([1])?;
-    let late = Measurement::new("not in plan", &extra, |data| Ok(data[0]));
+    let extra = support::manifest().field(support::record::<u16>(), [1])?;
+    let late = support::manifest().measure("not in plan", &extra, |data| Ok(data[0]));
     assert_eq!(run.observe(&late), Err(Error::UnknownField));
     assert_eq!(run.completed_steps(), 2);
     Ok(())
@@ -222,11 +232,12 @@ fn shared_read_only_inputs_and_retained_history() -> Result<()> {
 
 #[test]
 fn placement_resolves_requirements_before_preferences() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let transition = Transition::ordered(&mut x, |mut a| {
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let transition = support::manifest().ordered(&mut x, |mut a| {
         a.select_device(Required(Cpu)).update("cpu", increment)
     })?;
-    let program = Program::declare()
+    let program = support::manifest()
+        .program()
         .transition(transition)
         .select_device(Preferred(Gpu));
     let cpu = ExecutionContext::declare();
@@ -250,10 +261,10 @@ fn placement_resolves_requirements_before_preferences() -> Result<()> {
         })
     ));
 
-    let automatic = Transition::ordered(&mut x, |mut a| {
+    let automatic = support::manifest().ordered(&mut x, |mut a| {
         a.select_device(Automatic).update("auto", increment)
     })?;
-    let program = Program::declare().transition(automatic);
+    let program = support::manifest().program().transition(automatic);
     let inherited = cpu.clone().select_device(Preferred(Gpu));
     assert_eq!(
         program.prepare(&inherited)?.fallbacks()[0].scope,
@@ -276,10 +287,15 @@ fn placement_resolves_requirements_before_preferences() -> Result<()> {
 
 #[test]
 fn memory_admission_includes_private_and_retained_values() -> Result<()> {
-    let mut x = Field::<i32>::new([3])?;
-    let init = Measurement::new("start", &x, |v| Ok(v[0])).at_initialization();
-    let transition = Transition::ordered(&mut x, |mut a| a.update("add", increment))?;
-    let program = Program::declare().transition(transition).retain(&init);
+    let mut x = support::manifest().field(support::record::<i32>(), [3])?;
+    let init = support::manifest()
+        .measure("start", &x, |v| Ok(v[0]))
+        .at_initialization();
+    let transition = support::manifest().ordered(&mut x, |mut a| a.update("add", increment))?;
+    let program = support::manifest()
+        .program()
+        .transition(transition)
+        .retain(&init);
     let fits = program.prepare(&ExecutionContext::declare().memory_limit(28))?;
     assert_eq!(fits.storage_bytes(), 28);
     assert!(matches!(
@@ -294,13 +310,14 @@ fn memory_admission_includes_private_and_retained_values() -> Result<()> {
 
 #[test]
 fn failing_batch_preserves_all_fields_at_last_completed_step() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let mut y = Field::<i32>::new([2])?;
-    let transition = Transition::ordered((&mut x, &mut y), |(mut a, mut b)| {
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<i32>(), [2])?;
+    let transition = support::manifest().ordered((&mut x, &mut y), |(mut a, mut b)| {
         a.update("advance", increment)?;
         b.update("validate", increment)
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(transition)
         .prepare(&ExecutionContext::declare())?;
     let mut input = Inputs::new();
@@ -331,9 +348,11 @@ fn failing_batch_preserves_all_fields_at_last_completed_step() -> Result<()> {
 
 #[test]
 fn checkpoint_replays_input_history_and_exact_float_bits() -> Result<()> {
-    let mut x = Field::<f64>::new([2])?;
-    let init = Measurement::new("initial", &x, |v| Ok(v[0].to_bits())).at_initialization();
-    let step = Transition::ordered(&mut x, |mut state| {
+    let mut x = support::manifest().field(support::record::<f64>(), [2])?;
+    let init = support::manifest()
+        .measure("initial", &x, |v| Ok(v[0].to_bits()))
+        .at_initialization();
+    let step = support::manifest().ordered(&mut x, |mut state| {
         state.update("scale", |x, out| {
             for (a, b) in x.iter().zip(out) {
                 *b = *a * 1.0001;
@@ -341,7 +360,7 @@ fn checkpoint_replays_input_history_and_exact_float_bits() -> Result<()> {
             Ok(())
         })
     })?;
-    let program = Program::declare().transition(step).retain(&init);
+    let program = support::manifest().program().transition(step).retain(&init);
     let ctx = ExecutionContext::declare();
     let plan = program.prepare(&ctx)?;
     let mut inputs = Inputs::new();
@@ -377,9 +396,10 @@ fn checkpoint_replays_input_history_and_exact_float_bits() -> Result<()> {
 fn safe_independent_runs_share_one_plan_across_threads() -> Result<()> {
     fn shareable<T: Send + Sync>() {}
     shareable::<Plan>();
-    let mut x = Field::<i32>::new([1])?;
-    let step = Transition::ordered(&mut x, |mut state| state.update("inc", increment))?;
-    let plan = Program::declare()
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let step = support::manifest().ordered(&mut x, |mut state| state.update("inc", increment))?;
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare())?;
     let mut inputs = Inputs::new();
@@ -400,22 +420,22 @@ fn safe_independent_runs_share_one_plan_across_threads() -> Result<()> {
 
 #[test]
 fn later_requests_cannot_erase_requirements_or_relax_limits() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let step = Transition::ordered(&mut x, |mut a| {
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let step = support::manifest().ordered(&mut x, |mut a| {
         a.select_device(Required(Gpu))
             .select_device(Automatic)
             .update("gpu", increment)
     })?;
     let ctx = ExecutionContext::declare();
     assert!(matches!(
-        Program::declare().transition(step).prepare(&ctx),
+        support::manifest().program().transition(step).prepare(&ctx),
         Err(Error::DeviceUnavailable {
             scope: Scope::Operation("gpu"),
             device: Gpu
         })
     ));
-    let step = Transition::ordered(&mut x, |mut a| a.update("add", increment))?;
-    let program = Program::declare().transition(step);
+    let step = support::manifest().ordered(&mut x, |mut a| a.update("add", increment))?;
+    let program = support::manifest().program().transition(step);
     let limited = ctx.clone().memory_limit(7).memory_limit(20);
     assert!(matches!(
         program.prepare(&limited),
@@ -450,10 +470,10 @@ fn later_requests_cannot_erase_requirements_or_relax_limits() -> Result<()> {
 
 #[test]
 fn paired_dispatch_advances_both_versions_and_rolls_back_failure() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let mut y = Field::<f64>::new([2])?;
-    let factor = Field::<f64>::new([])?;
-    let transition = Transition::ordered((&mut x, &mut y), |(mut a, mut b)| {
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<f64>(), [2])?;
+    let factor = support::manifest().field(support::record::<f64>(), [])?;
+    let transition = support::manifest().ordered((&mut x, &mut y), |(mut a, mut b)| {
         a.update_pair_with(&mut b, "pair", &factor, |(x, y), k, (nx, ny)| {
             nx[0] = x[0] + 1;
             ny[0] = y[0] * k[0];
@@ -469,7 +489,8 @@ fn paired_dispatch_advances_both_versions_and_rolls_back_failure() -> Result<()>
             Ok(())
         })
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(transition)
         .prepare(&ExecutionContext::declare())?;
     assert_eq!(plan.storage_bytes(), 52);
@@ -496,30 +517,33 @@ fn paired_dispatch_advances_both_versions_and_rolls_back_failure() -> Result<()>
 
 #[test]
 fn paired_outputs_obey_scope_conflicts_and_placement() -> Result<()> {
-    let mut x = Field::<i32>::new([1])?;
-    let mut y = Field::<i32>::new([1])?;
-    let mixed = Transition::ordered(&mut x, |mut a| {
-        Transition::ordered(&mut y, |mut b| {
+    let mut x = support::manifest().field(support::record::<i32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<i32>(), [1])?;
+    let mixed = support::manifest().ordered(&mut x, |mut a| {
+        support::manifest().ordered(&mut y, |mut b| {
             a.update_pair_with(&mut b, "cross", (), |_, _, _| Ok(()))
         })?;
         Ok(())
     });
     assert!(matches!(mixed, Err(Error::DifferentTransitions)));
-    let conflict = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+    let conflict = support::manifest().simultaneous((&mut x, &mut y), |(mut a, mut b)| {
         a.update_pair_with(&mut b, "pair", (), |_, _, _| Ok(()))?;
         b.update("duplicate", increment)
     });
     assert!(matches!(conflict, Err(Error::ConflictingWrites)));
-    let pair = Transition::simultaneous((&mut x, &mut y), |(mut a, mut b)| {
+    let pair = support::manifest().simultaneous((&mut x, &mut y), |(mut a, mut b)| {
         a.select_device(Required(Cpu));
         b.select_device(Required(Gpu));
         a.update_pair_with(&mut b, "pair", (), |_, _, _| Ok(()))
     })?;
     assert!(matches!(
-        Program::declare()
+        support::manifest()
+            .program()
             .transition(pair)
             .prepare(&ExecutionContext::declare()),
         Err(Error::ConflictingRequirements { .. })
     ));
     Ok(())
 }
+
+use super::support;

@@ -7,6 +7,8 @@ pub type ExecutionResult<T> = std::result::Result<T, Box<dyn std::error::Error +
 /// Start an independent evolution on the caller's resources. No scheduling
 /// or storage APIs enter the numerical model.
 pub trait Executor {
+    /// Selection at the model boundary, before any numerical allocation.
+    fn manifest(&self) -> crate::Manifest;
     /// Prepare once and bind the supplied initial values.
     fn start(&self, program: &Program, inputs: &Inputs) -> ExecutionResult<Box<dyn Evolution>>;
 }
@@ -20,6 +22,9 @@ pub trait Evolution {
 }
 
 impl Executor for ExecutionContext {
+    fn manifest(&self) -> crate::Manifest {
+        self.precision.unwrap_or_default().prepare(|m| m)
+    }
     fn start(&self, program: &Program, inputs: &Inputs) -> ExecutionResult<Box<dyn Evolution>> {
         Ok(Box::new(program.start(self, inputs)?))
     }

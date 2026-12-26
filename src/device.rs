@@ -187,6 +187,7 @@ impl std::fmt::Debug for ResourceGuard {
 /// Grants host execution and optional device and memory resources.
 #[derive(Clone, Debug, Default)]
 pub struct ExecutionContext {
+    pub(crate) precision: Option<crate::Precision>,
     policies: Policies,
     pub(crate) gpu: Option<GpuCost>,
     transfer: Option<TransferCost>,
@@ -206,6 +207,13 @@ impl ExecutionContext {
         Self::default()
     }
 
+    /// Require a single precision across this context and every program it runs.
+    #[must_use]
+    pub fn with_precision(mut self, precision: crate::Precision) -> Self {
+        self.changed_grant();
+        self.precision = Some(precision);
+        self
+    }
     /// Retain a host reservation across this context and every derived plan.
     ///
     /// Guards accumulate. Cloning a context or plan shares the reservation.

@@ -30,37 +30,39 @@ struct Fixture {
 
 impl Fixture {
     fn new(device: Device, diverge: bool) -> Result<Self> {
-        let mut x = Field::<u64>::new([1])?;
-        let mut tick = Field::<u64>::new([1])?;
-        let delta = Field::<u64>::new([])?;
+        let mut x = support::manifest().field(support::record::<u64>(), [1])?;
+        let mut tick = support::manifest().field(support::record::<u64>(), [1])?;
+        let delta = support::manifest().field(support::record::<u64>(), [])?;
         let key = ReductionKey::default();
-        let origin = Measurement::new("first", (&x, &tick, &delta), |(a, _, _)| Ok(a[0]))
+        let origin = support::manifest()
+            .measure("first", (&x, &tick, &delta), |(a, _, _)| Ok(a[0]))
             .with_device_reduction(&key)
             .at_initialization();
-        let mut fields = DeviceBindings::<Pair>::new("test-device", 1, 24);
+        let mut fields = support::manifest().device::<Pair>("test-device", 1, 24);
         let a = fields.state(&x, [1], |g| Ok(vec![g.x]))?;
         let b = fields.state(&tick, [1], |g| Ok(vec![g.tick]))?;
         let c = fields.input(&delta, [])?;
         fields.reduction(&key, (&x, &tick, &delta), |g| Ok(g.x))?;
-        let step = Transition::simultaneous((&mut x, &mut tick), |(mut a, mut b)| {
-            a.update_pair_with(&mut b, "advance", &delta, |(x, t), d, (out, next)| {
-                out[0] = x[0] + d[0];
-                next[0] = t[0] + 1;
-                Ok(())
-            })
-        })?
-        .with_device_block(
-            fields,
-            || Ok(()),
-            move |_, inputs| {
-                Ok(Pair {
-                    x: inputs.get(&a)?[0],
-                    tick: inputs.get(&b)?[0],
-                    delta: inputs.get(&c)?[0],
-                    diverge,
+        let step = support::manifest()
+            .simultaneous((&mut x, &mut tick), |(mut a, mut b)| {
+                a.update_pair_with(&mut b, "advance", &delta, |(x, t), d, (out, next)| {
+                    out[0] = x[0] + d[0];
+                    next[0] = t[0] + 1;
+                    Ok(())
                 })
-            },
-        )?;
+            })?
+            .with_device_block(
+                fields,
+                || Ok(()),
+                move |_, inputs| {
+                    Ok(Pair {
+                        x: inputs.get(&a)?[0],
+                        tick: inputs.get(&b)?[0],
+                        delta: inputs.get(&c)?[0],
+                        diverge,
+                    })
+                },
+            )?;
         let context = ExecutionContext::declare()
             .grant_gpu(Projection {
                 cpu_ps: 10,
@@ -69,7 +71,8 @@ impl Fixture {
                 gpu_fixed_ns: 0,
             })
             .select_device(Required(device));
-        let plan = Program::declare()
+        let plan = support::manifest()
+            .program()
             .transition(step)
             .retain(&origin)
             .prepare(&context)?;
@@ -224,3 +227,5 @@ fn matching_code_does_not_override_a_contract_mismatch() -> Result<()> {
     }
     Ok(())
 }
+
+mod support;

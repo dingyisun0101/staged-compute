@@ -1,8 +1,7 @@
 //! A standalone consumer that owns all arithmetic and depends only on staged-compute.
 
 use staged_compute::{
-    Automatic, Cpu, Error, ExecutionContext, Field, Gpu, Inputs, Measurement, Preferred, Program,
-    Reason, Result, Selection, Transition,
+    Automatic, Cpu, Error, ExecutionContext, Gpu, Inputs, Preferred, Reason, Result, Selection,
 };
 
 #[cfg(test)]
@@ -19,18 +18,20 @@ fn increment(old: &[i32], output: &mut [i32]) -> Result<()> {
 }
 
 fn exercise(policy: Selection) -> Result<()> {
-    let mut x = Field::<i32>::new([3])?;
+    let mut x = support::manifest().field(support::record::<i32>(), [3])?;
     let mut inputs = Inputs::new();
     inputs.bind(&x, [1, 2, 3])?;
 
-    let sum = Measurement::new("sum", &x, |values| {
+    let sum = support::manifest().measure("sum", &x, |values| {
         values.iter().try_fold(0_i32, |a, &b| {
             a.checked_add(b).ok_or(Error::Kernel("sum overflow"))
         })
     });
     let baseline = sum.at_initialization();
-    let evolution = Transition::ordered(&mut x, |mut state| state.update("increment", increment))?;
-    let program = Program::declare()
+    let evolution =
+        support::manifest().ordered(&mut x, |mut state| state.update("increment", increment))?;
+    let program = support::manifest()
+        .program()
         .transition(evolution)
         .retain(&sum)
         .retain(&baseline)
@@ -71,3 +72,6 @@ fn main() -> Result<()> {
     exercise(Automatic)?;
     exercise(Preferred(Gpu))
 }
+
+#[path = "../../support/mod.rs"]
+mod support;

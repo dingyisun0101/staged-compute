@@ -571,9 +571,10 @@ targets!(0:A, 1:B, 2:C, 3:D);
 /// A complete group of writes. Declaration never invokes the numerical kernels.
 ///
 /// ```compile_fail
-/// use staged_compute::{Field,Transition};
-/// let x = Field::<u32>::new([3]).unwrap();
-/// Transition::ordered(&x, |mut state| state.update("write", |_,_| Ok(()))).unwrap();
+/// use staged_compute::Executor;
+/// let m = staged_compute::ExecutionContext::declare().manifest();
+/// let x = m.field(staged_compute::Counter, [3]).unwrap();
+/// m.ordered(&x, |mut state| state.update("write", |_,_| Ok(()))).unwrap();
 /// ```
 pub struct Transition {
     #[cfg(feature = "parallel")]
@@ -598,7 +599,7 @@ impl Transition {
     }
 
     /// Later operations read earlier outputs in declaration order.
-    pub fn ordered<T: Targets>(
+    pub(crate) fn ordered<T: Targets>(
         targets: T,
         build: impl FnOnce(T::Handles<'_>) -> Result<()>,
     ) -> Result<Self> {
@@ -606,7 +607,7 @@ impl Transition {
     }
 
     /// Every operation reads the starting versions. Writing a field twice is invalid.
-    pub fn simultaneous<T: Targets>(
+    pub(crate) fn simultaneous<T: Targets>(
         targets: T,
         build: impl FnOnce(T::Handles<'_>) -> Result<()>,
     ) -> Result<Self> {

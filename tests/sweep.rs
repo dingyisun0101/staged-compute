@@ -3,8 +3,8 @@ use staged_compute::*;
 use std::time::Duration;
 
 fn copy(len: usize) -> Result<Program> {
-    let mut x = Field::<u32>::new([len])?;
-    let transition = Transition::ordered(&mut x, |mut x| {
+    let mut x = support::manifest().field(support::record::<u32>(), [len])?;
+    let transition = support::manifest().ordered(&mut x, |mut x| {
         x.update("copy", |a, b| {
             b.copy_from_slice(a);
             Ok(())
@@ -13,7 +13,8 @@ fn copy(len: usize) -> Result<Program> {
     let fixture = Fixture::new(format!("copy-{len}"))
         .input(&x, move || Ok(vec![0; len]))
         .observe_field(&x);
-    Ok(Program::declare()
+    Ok(support::manifest()
+        .program()
         .transition(transition)
         .with_fixture(fixture))
 }
@@ -176,3 +177,5 @@ fn invalid_cases_and_unrepresentable_totals_fail_explicitly() -> Result<()> {
     ));
     Ok(())
 }
+
+mod support;

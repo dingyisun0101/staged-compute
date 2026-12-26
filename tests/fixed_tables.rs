@@ -14,13 +14,13 @@ struct Row(u32);
 
 #[test]
 fn only_matching_sequential_tables_share_and_runs_are_independent() -> Result<()> {
-    let mut x = Field::<u32>::new([1])?;
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
     let log = Arc::new(Mutex::new(Vec::new()));
-    let mut program = Program::declare();
+    let mut program = support::manifest().program();
     for name in ["first", "second"] {
         let log = log.clone();
         let rows = FixedTable::<Row>::workspace(4)?;
-        let step = Transition::ordered(&mut x, |mut x| {
+        let step = support::manifest().ordered(&mut x, |mut x| {
             x.update_with_workspace(name, (), rows, move |old, (), out, rows| {
                 assert!(rows.is_empty());
                 assert_eq!(rows.capacity(), 4);
@@ -85,9 +85,9 @@ fn only_matching_sequential_tables_share_and_runs_are_independent() -> Result<()
 }
 
 fn zipped(context: ExecutionContext) -> Result<()> {
-    let mut x = Field::<u32>::new([1])?;
-    let mut y = Field::<u32>::new([1])?;
-    let step = Transition::ordered((&mut x, &mut y), |(mut x, mut y)| {
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<u32>(), [1])?;
+    let step = support::manifest().ordered((&mut x, &mut y), |(mut x, mut y)| {
         let tables = FixedTable::<u32>::workspace(2)?
             .zip(Workspace::new(4, || Ok(0_u32)).zip(FixedTable::<u32>::workspace(2)?)?)?;
         x.update_with_workspace("both", (), tables, |old, (), out, (a, (sum, b))| {
@@ -121,7 +121,7 @@ fn zipped(context: ExecutionContext) -> Result<()> {
             },
         )
     })?;
-    let program = Program::declare().transition(step);
+    let program = support::manifest().program().transition(step);
     // 20 field and output bytes + 4 opaque + 2*8 zipped + 8 wide + 4 short.
     assert_eq!(program.prepare(&context)?.storage_bytes(), 60);
     assert!(matches!(
@@ -158,9 +158,9 @@ fn nested_zips_type_and_extent_checks_retry_and_restore() -> Result<()> {
 
 #[test]
 fn fixed_reuse_precedes_variable_cache_sharing() -> Result<()> {
-    let mut x = Field::<u32>::new([1])?;
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
     let samples = Arc::new(Mutex::new(Vec::new()));
-    let step = Transition::ordered(&mut x, |mut x| {
+    let step = support::manifest().ordered(&mut x, |mut x| {
         for name in ["a", "b"] {
             let samples = samples.clone();
             let work = ScratchPool::workspace(8).zip(FixedTable::<u32>::workspace(2)?)?;
@@ -175,7 +175,7 @@ fn fixed_reuse_precedes_variable_cache_sharing() -> Result<()> {
         }
         Ok(())
     })?;
-    let p = Program::declare().transition(step);
+    let p = support::manifest().program().transition(step);
     // 12 field/output bytes and two operations declaring 8 fixed + 8 variable.
     for (limit, reserved, prior) in [
         (44, 44, 0),
@@ -200,8 +200,8 @@ fn invalid_layout_and_zero_capacity_are_distinct() -> Result<()> {
         FixedTable::<u64>::workspace(usize::MAX),
         Err(Error::SizeOverflow)
     ));
-    let mut x = Field::<u32>::new([1])?;
-    let step = Transition::ordered(&mut x, |mut x| {
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
+    let step = support::manifest().ordered(&mut x, |mut x| {
         let tables = FixedTable::<Row>::workspace(0)?.zip(FixedTable::<()>::workspace(3)?)?;
         x.update_with_workspace("zero", (), tables, |_, (), out, (empty, units)| {
             assert_eq!(empty.push(Row(1)), Err(Error::LengthMismatch));
@@ -212,7 +212,8 @@ fn invalid_layout_and_zero_capacity_are_distinct() -> Result<()> {
             Ok(())
         })
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare().memory_limit(8))?;
     plan.instantiate(inputs(&x, 0)?)?.execute_steps(2)
@@ -230,10 +231,10 @@ impl DeviceBlock for Resident {
 
 #[test]
 fn compatible_tables_keep_the_host_eligible_before_placement() -> Result<()> {
-    let mut x = Field::<u32>::new([1])?;
-    let mut program = Program::declare();
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
+    let mut program = support::manifest().program();
     for name in ["a", "b"] {
-        let step = Transition::ordered(&mut x, |mut x| {
+        let step = support::manifest().ordered(&mut x, |mut x| {
             x.update_with_workspace(
                 name,
                 (),
@@ -247,7 +248,7 @@ fn compatible_tables_keep_the_host_eligible_before_placement() -> Result<()> {
         })?;
         program = program.transition(step);
     }
-    let mut bindings = DeviceBindings::<Resident>::new("counter", 1, 8);
+    let mut bindings = support::manifest().device::<Resident>("counter", 1, 8);
     let key = bindings.state(&x, [1], |r| Ok(vec![r.0]))?;
     let program = program.with_device_block(
         bindings,
@@ -270,3 +271,5 @@ fn compatible_tables_keep_the_host_eligible_before_placement() -> Result<()> {
     }
     Ok(())
 }
+
+mod support;

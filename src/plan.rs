@@ -12,8 +12,8 @@ use std::{
 };
 
 /// Independent descriptions composed in program order.
-#[derive(Default)]
 pub struct Program {
+    manifest: crate::Manifest,
     groups: Vec<Transition>,
     candidate: Option<crate::provider::Candidate>,
     retained: Vec<Retention>,
@@ -23,8 +23,20 @@ pub struct Program {
 
 impl Program {
     /// Begin a program without a plan or any bound data.
-    pub fn declare() -> Self {
-        Self::default()
+    pub(crate) fn new(manifest: crate::Manifest) -> Self {
+        Self {
+            manifest,
+            groups: vec![],
+            candidate: None,
+            retained: vec![],
+            policies: Policies::default(),
+            fixture: None,
+        }
+    }
+
+    /// Precision chosen before materialization.
+    pub fn manifest(&self) -> crate::Manifest {
+        self.manifest
     }
 
     /// Attach a lazy, isolated workload for setup calibration. Ordinary runs
@@ -95,7 +107,25 @@ impl Program {
 
     /// Resolve identities, logical versions, resource admission and placement once.
     pub fn prepare(&self, context: &ExecutionContext) -> Result<Plan> {
-        let mut data = Prepared::default();
+        if context
+            .precision
+            .is_some_and(|p| p.prepare(|m| m) != self.manifest)
+        {
+            return Err(Error::Kernel("program conflicts with execution precision"));
+        }
+        let mut data = Prepared {
+            manifest: Some(self.manifest),
+            ..Prepared::default()
+        };
+        if self
+            .retained
+            .iter()
+            .any(|x| !x.manifest.compatible(self.manifest))
+        {
+            return Err(Error::Kernel(
+                "measurement conflicts with the precision manifest",
+            ));
+        }
         if self.groups.is_empty() && self.retained.is_empty() {
             return Err(Error::EmptyTransition);
         }
@@ -128,6 +158,13 @@ impl Program {
                     operations: item.operations.clone(),
                 },
             );
+        }
+        if data
+            .fields
+            .iter()
+            .any(|d| !d.manifest.compatible(self.manifest))
+        {
+            return Err(Error::Kernel("program mixes precision manifests"));
         }
         data.lower(&self.groups)?;
         data.assign_workspaces()?;
@@ -291,6 +328,7 @@ pub(crate) struct Retained {
 /// Publication swaps the final versions into the first slots only after checked completion.
 #[derive(Default)]
 pub(crate) struct Prepared {
+    manifest: Option<crate::Manifest>,
     slots: HashMap<Id, usize>,
     pub(crate) fields: Vec<Arc<Descriptor>>,
     pub(crate) instructions: Vec<Instruction>,
@@ -528,6 +566,10 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Manifest verified over every read, write and retained dependency.
+    pub fn manifest(&self) -> crate::Manifest {
+        self.inner.manifest.expect("prepared program")
+    }
     /// Resolve a declaration by identity, independent of its shape.
     pub fn slot<T: Element>(&self, field: &Field<T>) -> Option<usize> {
         self.inner.slots.get(&field.desc.id).copied()

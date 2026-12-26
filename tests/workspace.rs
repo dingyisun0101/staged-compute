@@ -10,8 +10,8 @@ use std::{
 
 #[test]
 fn exact_budget_reuse_and_checkpoint_isolation() -> Result<()> {
-    let mut x = Field::<u64>::new([2])?;
-    let increment = Field::<u64>::new([1])?;
+    let mut x = support::manifest().field(support::record::<u64>(), [2])?;
+    let increment = support::manifest().field(support::record::<u64>(), [1])?;
     let starts = Arc::new(AtomicUsize::new(0));
     let track = starts.clone();
     let work = Workspace::new(16, move || {
@@ -19,7 +19,7 @@ fn exact_budget_reuse_and_checkpoint_isolation() -> Result<()> {
         // A workspace can be Send without being Sync.
         Ok([Cell::new(0_u64), Cell::new(0)])
     });
-    let step = Transition::ordered(&mut x, |mut x| {
+    let step = support::manifest().ordered(&mut x, |mut x| {
         x.update_with_workspace("add", &increment, work, |x, delta, next, w| {
             assert_eq!(next, [0; 2]);
             for i in 0..2 {
@@ -29,7 +29,7 @@ fn exact_budget_reuse_and_checkpoint_isolation() -> Result<()> {
             Ok(())
         })
     })?;
-    let program = Program::declare().transition(step);
+    let program = support::manifest().program().transition(step);
     // 24 input bytes, 16 private output bytes, 16 persistent scratch bytes.
     let context = ExecutionContext::declare();
     assert!(matches!(
@@ -81,10 +81,10 @@ fn exact_budget_reuse_and_checkpoint_isolation() -> Result<()> {
 }
 
 fn retry(context: ExecutionContext) -> Result<()> {
-    let mut x = Field::<i32>::new([2])?;
-    let mut y = Field::<u64>::new([2])?;
-    let bound = Field::<i32>::new([1])?;
-    let step = Transition::ordered((&mut x, &mut y), |(mut x, mut y)| {
+    let mut x = support::manifest().field(support::record::<i32>(), [2])?;
+    let mut y = support::manifest().field(support::record::<u64>(), [2])?;
+    let bound = support::manifest().field(support::record::<i32>(), [1])?;
+    let step = support::manifest().ordered((&mut x, &mut y), |(mut x, mut y)| {
         x.update_with_workspace(
             "first",
             (),
@@ -121,7 +121,10 @@ fn retry(context: ExecutionContext) -> Result<()> {
             },
         )
     })?;
-    let plan = Program::declare().transition(step).prepare(&context)?;
+    let plan = support::manifest()
+        .program()
+        .transition(step)
+        .prepare(&context)?;
     // 28 authoritative, 32 private (one move), 20 in two workspaces.
     assert_eq!(plan.storage_bytes(), 80);
     assert_eq!(plan.workspace_reuse().len(), 1);
@@ -156,11 +159,11 @@ fn mixed_kernels_restart_from_the_first_workspace_after_failure() -> Result<()> 
 
 #[test]
 fn partial_initialization_drops_prior_scratch_and_the_plan_stays_usable() -> Result<()> {
-    let mut x = Field::<u8>::new([1])?;
+    let mut x = support::manifest().field(support::record::<u8>(), [1])?;
     let marker = Arc::new(());
     let first = marker.clone();
     let attempts = AtomicUsize::new(0);
-    let step = Transition::ordered(&mut x, |mut x| {
+    let step = support::manifest().ordered(&mut x, |mut x| {
         x.update_with_workspace(
             "first",
             (),
@@ -186,7 +189,8 @@ fn partial_initialization_drops_prior_scratch_and_the_plan_stays_usable() -> Res
             },
         )
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare())?;
     let mut inputs = Inputs::new();
@@ -216,23 +220,24 @@ impl DeviceBlock for Resident {
 #[test]
 fn host_cost_and_initializer_are_exclusive_to_host_placement() -> Result<()> {
     for bytes in [32, usize::MAX] {
-        let mut x = Field::<u64>::new([1])?;
-        let mut device = DeviceBindings::<Resident>::new("test", 1, 8);
+        let mut x = support::manifest().field(support::record::<u64>(), [1])?;
+        let mut device = support::manifest().device::<Resident>("test", 1, 8);
         let key = device.state(&x, [1], |r| Ok(vec![r.0]))?;
-        let transition = Transition::ordered(&mut x, |mut x| {
-            x.update_with_workspace(
-                "step",
-                (),
-                Workspace::new(bytes, || -> Result<()> { panic!("unused host allocation") }),
-                |_, (), _, _| unreachable!(),
-            )
-        })?
-        .with_device_block(
-            device,
-            || Ok(()),
-            move |_, input| Ok(Resident(input.get(&key)?[0])),
-        )?;
-        let program = Program::declare().transition(transition);
+        let transition = support::manifest()
+            .ordered(&mut x, |mut x| {
+                x.update_with_workspace(
+                    "step",
+                    (),
+                    Workspace::new(bytes, || -> Result<()> { panic!("unused host allocation") }),
+                    |_, (), _, _| unreachable!(),
+                )
+            })?
+            .with_device_block(
+                device,
+                || Ok(()),
+                move |_, input| Ok(Resident(input.get(&key)?[0])),
+            )?;
+        let program = support::manifest().program().transition(transition);
         let host = program.prepare(&ExecutionContext::declare());
         if bytes == usize::MAX {
             assert!(matches!(host, Err(Error::SizeOverflow)));
@@ -277,9 +282,9 @@ fn composed_scratch_is_admitted_together_and_initializes_only_on_use() -> Result
             Ok(0_u32)
         }
     });
-    let mut x = Field::<u32>::new([2])?;
+    let mut x = support::manifest().field(support::record::<u32>(), [2])?;
     let work = first.zip(second)?;
-    let step = Transition::ordered(&mut x, |mut x| {
+    let step = support::manifest().ordered(&mut x, |mut x| {
         x.update_with_workspace("composed", (), work, |old, (), out, ((_, tmp), sum)| {
             tmp.copy_from_slice(old);
             *sum = tmp.iter().sum();
@@ -287,7 +292,7 @@ fn composed_scratch_is_admitted_together_and_initializes_only_on_use() -> Result
             Ok(())
         })
     })?;
-    let program = Program::declare().transition(step);
+    let program = support::manifest().program().transition(step);
     assert!(matches!(
         program.prepare(&ExecutionContext::declare().memory_limit(27)),
         Err(Error::MemoryLimit { required: 28, .. })
@@ -306,3 +311,5 @@ fn composed_scratch_is_admitted_together_and_initializes_only_on_use() -> Result
     assert_eq!(run.observe(&x)?, [6, 6]);
     Ok(())
 }
+
+mod support;

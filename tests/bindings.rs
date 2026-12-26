@@ -37,7 +37,7 @@ fn context() -> ExecutionContext {
     })
 }
 fn increment(tick: &mut Field<u64>, selection: Selection) -> Result<Transition> {
-    Transition::ordered(tick, |mut t| {
+    support::manifest().ordered(tick, |mut t| {
         t.select_device(selection).update("tick", |x, y| {
             y[0] = x[0] + 1;
             Ok(())
@@ -47,20 +47,23 @@ fn increment(tick: &mut Field<u64>, selection: Selection) -> Result<Transition> 
 
 #[test]
 fn resolve_once_and_rebuild_from_authoritative_fields() -> Result<()> {
-    let mut x = Field::<f64>::new([1, 2])?;
-    let mut tick = Field::<u64>::new([])?;
-    let seed = Field::<u64>::new([])?;
-    let delta = Field::<f64>::new([])?;
+    let mut x = support::manifest().field(support::record::<f64>(), [1, 2])?;
+    let mut tick = support::manifest().field(support::record::<u64>(), [])?;
+    let seed = support::manifest().field(support::record::<u64>(), [])?;
+    let delta = support::manifest().field(support::record::<f64>(), [])?;
     let count = ReductionKey::default();
     let total = ReductionKey::default();
-    let clock = Measurement::new("clock", &tick, |t| Ok(t[0])).with_device_reduction(&count);
-    let sum = Measurement::new("sum", (&x, &delta), |(x, d)| {
-        Ok(x.iter().sum::<f64>() + d[0])
-    })
-    .with_device_reduction(&total);
+    let clock = support::manifest()
+        .measure("clock", &tick, |t| Ok(t[0]))
+        .with_device_reduction(&count);
+    let sum = support::manifest()
+        .measure("sum", (&x, &delta), |(x, d)| {
+            Ok(x.iter().sum::<f64>() + d[0])
+        })
+        .with_device_reduction(&total);
     let initial = sum.at_initialization();
     let a = increment(&mut tick, Automatic)?;
-    let b = Transition::ordered(&mut x, |mut x| {
+    let b = support::manifest().ordered(&mut x, |mut x| {
         x.update_with("offset", &delta, |x, d, y| {
             for (x, y) in x.iter().zip(y) {
                 *y = *x + d[0];
@@ -74,7 +77,7 @@ fn resolve_once_and_rebuild_from_authoritative_fields() -> Result<()> {
             Ok(())
         })
     })?;
-    let mut fields = DeviceBindings::<Block>::new("mixed", 2, 40);
+    let mut fields = support::manifest().device::<Block>("mixed", 2, 40);
     let d = fields.input(&delta, [])?;
     let s = fields.input(&seed, [])?;
     let q = fields.state(&x, [1, 2], |b| Ok(b.x.clone()))?;
@@ -86,7 +89,8 @@ fn resolve_once_and_rebuild_from_authoritative_fields() -> Result<()> {
     let builds = Arc::new(AtomicUsize::new(0));
     let batches = Arc::new(AtomicUsize::new(0));
     let (compiled, calls) = (builds.clone(), batches.clone());
-    let program = Program::declare()
+    let program = support::manifest()
+        .program()
         .transition(a)
         .transition(b)
         .with_device_block(
@@ -161,11 +165,13 @@ fn resident_results_distinguish_absence_and_failure() -> Result<()> {
             _ => Ok(Some(tick)),
         }
     }
-    let mut tick = Field::<u64>::new([])?;
+    let mut tick = support::manifest().field(support::record::<u64>(), [])?;
     let key = ReductionKey::default();
-    let live = Measurement::new("sample", &tick, |t| sample(t[0])).with_device_reduction(&key);
+    let live = support::manifest()
+        .measure("sample", &tick, |t| sample(t[0]))
+        .with_device_reduction(&key);
     let start = live.at_initialization();
-    let mut fields = DeviceBindings::<Clock>::new("clock", 1, 8);
+    let mut fields = support::manifest().device::<Clock>("clock", 1, 8);
     let t = fields.state(&tick, [], |b| Ok(vec![b.0]))?;
     fields.reduction(&key, &tick, |b| sample(b.0))?;
     let step = increment(&mut tick, Required(Gpu))?.with_device_block(
@@ -173,7 +179,8 @@ fn resident_results_distinguish_absence_and_failure() -> Result<()> {
         || Ok(()),
         move |_, data| Ok(Clock(data.get(&t)?[0])),
     )?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(step)
         .retain(&start)
         .retain(&live)
@@ -203,12 +210,12 @@ impl DeviceBlock for Empty {
     }
 }
 fn bindings() -> DeviceBindings<Empty> {
-    DeviceBindings::new("test", 1, 8)
+    support::manifest().device("test", 1, 8)
 }
 #[test]
 fn reject_incomplete_duplicate_and_wrong_role_bindings() -> Result<()> {
-    let mut tick = Field::<u64>::new([])?;
-    let extra = Field::<u64>::new([])?;
+    let mut tick = support::manifest().field(support::record::<u64>(), [])?;
+    let extra = support::manifest().field(support::record::<u64>(), [])?;
     let mut wrong = bindings();
     assert!(matches!(wrong.input(&tick, [1]), Err(Error::ShapeMismatch)));
     wrong.input(&tick, [])?;
@@ -229,7 +236,7 @@ fn reject_incomplete_duplicate_and_wrong_role_bindings() -> Result<()> {
 }
 #[test]
 fn reject_foreign_handles_and_short_readbacks() -> Result<()> {
-    let mut tick = Field::<u64>::new([])?;
+    let mut tick = support::manifest().field(support::record::<u64>(), [])?;
     let foreign = bindings().input(&tick, [])?;
     let mut data = Inputs::new();
     data.bind_shaped(&tick, [], [1])?;
@@ -245,7 +252,8 @@ fn reject_foreign_handles_and_short_readbacks() -> Result<()> {
                 Ok(Empty)
             },
         )?;
-        let run = Program::declare()
+        let run = support::manifest()
+            .program()
             .transition(step)
             .prepare(&context())?
             .instantiate(&data);
@@ -261,11 +269,12 @@ fn reject_foreign_handles_and_short_readbacks() -> Result<()> {
 }
 #[test]
 fn every_policy_and_reduction_dependency_must_match() -> Result<()> {
-    let mut a = Field::<u64>::new([])?;
-    let mut b = Field::<u64>::new([])?;
+    let mut a = support::manifest().field(support::record::<u64>(), [])?;
+    let mut b = support::manifest().field(support::record::<u64>(), [])?;
     let key = ReductionKey::default();
-    let m =
-        Measurement::new("diff", (&a, &b), |(x, y)| Ok(x[0] - y[0])).with_device_reduction(&key);
+    let m = support::manifest()
+        .measure("diff", (&a, &b), |(x, y)| Ok(x[0] - y[0]))
+        .with_device_reduction(&key);
     for policy in [Required(Cpu), Automatic] {
         let mut fields = bindings();
         fields.state(&a, [], |_| Ok(vec![0]))?;
@@ -275,7 +284,8 @@ fn every_policy_and_reduction_dependency_must_match() -> Result<()> {
             fields.reduction(&key, (&a, &b), |_| Ok(0)),
             Err(Error::DuplicateBinding)
         );
-        let p = Program::declare()
+        let p = support::manifest()
+            .program()
             .transition(increment(&mut a, Required(Gpu))?)
             .transition(increment(&mut b, policy)?)
             .with_device_block(
@@ -312,7 +322,7 @@ impl DeviceStage for Count {
         if !a.0.same_field(&b.0) {
             return Ok(());
         }
-        let mut bindings = DeviceBindings::<Twice>::new("double", 1, 8);
+        let mut bindings = support::manifest().device::<Twice>("double", 1, 8);
         let key = bindings.state(a.0.field(), [], |g| Ok(vec![g.0]))?;
         schedule.offer(
             bindings,
@@ -324,12 +334,12 @@ impl DeviceStage for Count {
 
 #[test]
 fn compose_only_the_complete_supported_sequence() -> Result<()> {
-    let mut t = Field::<u64>::new([])?;
-    let mut other = Field::<u64>::new([])?;
+    let mut t = support::manifest().field(support::record::<u64>(), [])?;
+    let mut other = support::manifest().field(support::record::<u64>(), [])?;
     let stage = |field: &mut Field<u64>| {
         increment(field, Automatic)?.with_device_stage(Count(field.reader()))
     };
-    let one = Program::declare().transition(stage(&mut t)?);
+    let one = support::manifest().program().transition(stage(&mut t)?);
     assert_eq!(one.prepare(&context())?.provider(), "host");
     let both = one.transition(stage(&mut t)?);
     let plan = both.prepare(&context())?;
@@ -340,7 +350,8 @@ fn compose_only_the_complete_supported_sequence() -> Result<()> {
     run.execute_steps(3)?;
     assert_eq!(run.observe(&t)?, [START + 6]);
     let required = context().select_device(Required(Gpu));
-    let different = Program::declare()
+    let different = support::manifest()
+        .program()
         .transition(stage(&mut t)?)
         .transition(stage(&mut other)?);
     assert!(matches!(
@@ -354,3 +365,5 @@ fn compose_only_the_complete_supported_sequence() -> Result<()> {
     ));
     Ok(())
 }
+
+mod support;

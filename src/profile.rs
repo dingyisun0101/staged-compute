@@ -2,7 +2,7 @@
 use crate::{Device, Error, Result};
 use std::sync::Arc;
 
-/// A measurement at the item count declared by [crate::DeviceBindings::new].
+/// A measurement at the item count declared by [crate::Manifest::device].
 /// Both costs cover one complete recurring step, including scheduled observations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CostPoint {

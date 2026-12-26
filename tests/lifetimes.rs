@@ -3,8 +3,8 @@ use staged_compute::*;
 
 #[test]
 fn a_long_ordered_chain_uses_two_private_buffers() -> Result<()> {
-    let mut x = Field::<i64>::new([2])?;
-    let step = Transition::ordered(&mut x, |mut x| {
+    let mut x = support::manifest().field(support::record::<i64>(), [2])?;
+    let step = support::manifest().ordered(&mut x, |mut x| {
         for _ in 0..9 {
             x.update("increment", |old, out| {
                 assert_eq!(out, [0, 0]);
@@ -18,7 +18,7 @@ fn a_long_ordered_chain_uses_two_private_buffers() -> Result<()> {
         }
         Ok(())
     })?;
-    let program = Program::declare().transition(step);
+    let program = support::manifest().program().transition(step);
     let context = ExecutionContext::declare();
     let plan = program.prepare(&context.clone().memory_limit(48))?;
     assert_eq!(plan.storage_bytes(), 48);
@@ -55,38 +55,40 @@ fn a_long_ordered_chain_uses_two_private_buffers() -> Result<()> {
 
 #[test]
 fn simultaneous_reader_keeps_prior_versions_through_paired_writes() -> Result<()> {
-    let mut x = Field::<u32>::new([1])?;
-    let mut y = Field::<u32>::new([1])?;
-    let mut z = Field::<u32>::new([1])?;
-    let first = Transition::ordered((&mut x, &mut y), |(mut a, mut b)| {
+    let mut x = support::manifest().field(support::record::<u32>(), [1])?;
+    let mut y = support::manifest().field(support::record::<u32>(), [1])?;
+    let mut z = support::manifest().field(support::record::<u32>(), [1])?;
+    let first = support::manifest().ordered((&mut x, &mut y), |(mut a, mut b)| {
         a.update_pair_with(&mut b, "initialize", (), |(x, y), (), (a, b)| {
             a[0] = x[0] + 1;
             b[0] = y[0] + 2;
             Ok(())
         })
     })?;
-    let second = Transition::simultaneous((&mut x, &mut y, &mut z), |(mut a, mut b, mut c)| {
-        a.update("x", |x, o| {
-            o[0] = x[0] * 2;
-            Ok(())
+    let second =
+        support::manifest().simultaneous((&mut x, &mut y, &mut z), |(mut a, mut b, mut c)| {
+            a.update("x", |x, o| {
+                o[0] = x[0] * 2;
+                Ok(())
+            })?;
+            b.update("y", |y, o| {
+                o[0] = y[0] * 3;
+                Ok(())
+            })?;
+            c.update_with("late alias", (a.read(), b.read()), |_, (x, y), o| {
+                o[0] = x[0] * 10 + y[0];
+                Ok(())
+            })
         })?;
-        b.update("y", |y, o| {
-            o[0] = y[0] * 3;
-            Ok(())
-        })?;
-        c.update_with("late alias", (a.read(), b.read()), |_, (x, y), o| {
-            o[0] = x[0] * 10 + y[0];
-            Ok(())
-        })
-    })?;
-    let third = Transition::ordered((&mut x, &mut y), |(mut a, mut b)| {
+    let third = support::manifest().ordered((&mut x, &mut y), |(mut a, mut b)| {
         a.update_pair_with(&mut b, "consume", (), |(x, y), (), (a, b)| {
             a[0] = x[0] + y[0];
             b[0] = x[0];
             Ok(())
         })
     })?;
-    let plan = Program::declare()
+    let plan = support::manifest()
+        .program()
         .transition(first)
         .transition(second)
         .transition(third)
@@ -111,19 +113,23 @@ fn simultaneous_reader_keeps_prior_versions_through_paired_writes() -> Result<()
 
 #[test]
 fn equal_byte_counts_are_insufficient_for_reuse() -> Result<()> {
-    let mut a = Field::<u32>::new([2])?;
-    let mut b = Field::<f32>::new([2])?;
-    let mut c = Field::<u64>::new([1])?;
-    let step = Transition::ordered((&mut a, &mut b, &mut c), |(mut a, mut b, mut c)| {
+    let selected = staged_compute::Precision::Single.prepare(|m| m);
+    let mut a = selected.field(support::record::<u32>(), [2])?;
+    let mut b = selected.field(support::record::<f32>(), [2])?;
+    let mut c = selected.field(support::record::<u64>(), [1])?;
+    let step = selected.ordered((&mut a, &mut b, &mut c), |(mut a, mut b, mut c)| {
         a.update("a1", |_, _| Ok(()))?;
         a.update("a2", |_, _| Ok(()))?;
         b.update("b", |_, _| Ok(()))?;
         c.update("c", |_, _| Ok(()))
     })?;
-    let plan = Program::declare()
+    let plan = selected
+        .program()
         .transition(step)
         .prepare(&ExecutionContext::declare())?;
     assert!(plan.workspace_reuse().is_empty());
     assert_eq!(plan.storage_bytes(), 56);
     Ok(())
 }
+
+mod support;

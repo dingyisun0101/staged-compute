@@ -2,15 +2,17 @@
 use staged_compute::*;
 #[test]
 fn placement_is_independent_from_completed_steps() -> ExecutionResult<()> {
-    let mut x = Field::<u64>::new([1])?;
+    let mut x = support::manifest().field(support::record::<u64>(), [1])?;
     let mut inputs = Inputs::new();
     inputs.bind(&x, [1])?;
-    let p = Program::declare().transition(Transition::ordered(&mut x, |mut dst| {
-        dst.update("increment", |v, out| {
-            out[0] = v[0] + 1;
-            Ok(())
-        })
-    })?);
+    let p = support::manifest()
+        .program()
+        .transition(support::manifest().ordered(&mut x, |mut dst| {
+            dst.update("increment", |v, out| {
+                out[0] = v[0] + 1;
+                Ok(())
+            })
+        })?);
     assert!(
         p.start(&ExecutionContext::declare().require_gpu(), &inputs)
             .is_err()
@@ -26,3 +28,5 @@ fn placement_is_independent_from_completed_steps() -> ExecutionResult<()> {
     assert_eq!(evolution.state().observe(&x)?, [5]);
     Ok(())
 }
+
+mod support;

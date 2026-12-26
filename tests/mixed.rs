@@ -17,13 +17,13 @@ const EXCHANGE: HostExchange = HostExchange {
 };
 
 fn program(tick: &mut Field<u64>, mixed: bool, operation: Selection) -> Result<Program> {
-    let step = Transition::ordered(&mut *tick, |mut t| {
+    let step = support::manifest().ordered(&mut *tick, |mut t| {
         t.select_device(operation).update("tick", |old, new| {
             new[0] = old[0] + 1;
             Ok(())
         })
     })?;
-    let mut fields = DeviceBindings::<Counter>::new("counter", 10, 64);
+    let mut fields = support::manifest().device::<Counter>("counter", 10, 64);
     if mixed {
         fields = fields.with_host_exchange(EXCHANGE);
     }
@@ -35,7 +35,7 @@ fn program(tick: &mut Field<u64>, mixed: bool, operation: Selection) -> Result<P
     )?;
     #[cfg(feature = "parallel")]
     let step = step.with_cpu_workload("tick", 10)?;
-    Ok(Program::declare().transition(step))
+    Ok(support::manifest().program().transition(step))
 }
 
 fn grant() -> ExecutionContext {
@@ -57,7 +57,7 @@ fn price(ns: u64) -> ExecutionContext {
 
 #[test]
 fn all_traffic_and_synchronization_enter_the_prepared_choice() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let p = program(&mut tick, true, Automatic)?;
     assert_eq!(p.prepare(&grant())?.provider(), "host");
     let fast = p.prepare(&price(2))?;
@@ -85,7 +85,7 @@ fn all_traffic_and_synchronization_enter_the_prepared_choice() -> Result<()> {
 
 #[test]
 fn mixed_cannot_satisfy_a_pure_requirement_or_hide_a_fallback() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let p = program(&mut tick, true, Automatic)?;
     assert!(matches!(
         p.prepare(&price(1).select_device(Required(Gpu))),
@@ -127,7 +127,7 @@ fn mixed_cannot_satisfy_a_pure_requirement_or_hide_a_fallback() -> Result<()> {
 
 #[test]
 fn placement_separates_archives_even_with_the_same_provider_name() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let mixed = program(&mut tick, true, Automatic)?.prepare(&price(1))?;
     let gpu = program(&mut tick, false, Automatic)?.prepare(&price(1))?;
     let schema = |p: &Plan| -> Result<CheckpointSchema> {
@@ -174,7 +174,7 @@ fn profile_admission_and_missing_evidence() -> Result<()> {
     ] {
         assert!(matches!(invalid, Err(Error::InvalidCostProfile)));
     }
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let p = program(&mut tick, false, Automatic)?;
     for profile in [
         CostProfile::new(Gpu, "counter", [a, b])?,
@@ -204,7 +204,7 @@ fn profile_admission_and_missing_evidence() -> Result<()> {
 
 #[test]
 fn profile_interpolates_adjacent_points_then_charges_mixed_traffic_once() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let p = program(&mut tick, true, Automatic)?;
     let costs = CostProfile::new(
         Mixed,
@@ -234,7 +234,7 @@ fn profile_interpolates_adjacent_points_then_charges_mixed_traffic_once() -> Res
 
 #[test]
 fn profile_retains_exact_points_and_resolves_ties_on_cpu() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let p = program(&mut tick, false, Automatic)?;
     let lo = point(1, 100, 99);
     let hi = point(usize::MAX, u64::MAX, u64::MAX);
@@ -269,7 +269,7 @@ fn cpu_profile(name: &'static str, serial: u64, parallel: u64) -> Result<CpuProf
 #[cfg(feature = "parallel")]
 #[test]
 fn serial_pool_and_mixed_are_jointly_ranked() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let p = program(&mut tick, true, Automatic)?;
     for (serial, parallel, expected) in [
         (7_000, 9_000, "host"),
@@ -317,7 +317,7 @@ fn serial_pool_and_mixed_are_jointly_ranked() -> Result<()> {
 #[cfg(feature = "parallel")]
 #[test]
 fn profile_must_cover_the_host_comparison_only_when_needed() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let p = program(&mut tick, false, Automatic)?;
     let wrong = grant().grant_cpu_profile(cpu_profile("other", 1, 2)?)?;
     assert!(matches!(p.prepare(&wrong), Err(Error::MissingCostEvidence)));
@@ -337,7 +337,7 @@ fn profile_must_cover_the_host_comparison_only_when_needed() -> Result<()> {
     );
     let ctx = ExecutionContext::declare().grant_cpu_profile(cpu_profile("tick", 10, 2)?)?;
     assert_eq!(p.prepare(&ctx)?.provider(), "rayon");
-    let step = Transition::ordered(&mut tick, |mut t| t.update("extra", |_, _| Ok(())))?;
+    let step = support::manifest().ordered(&mut tick, |mut t| t.update("extra", |_, _| Ok(())))?;
     let extra = p.transition(step);
     assert!(matches!(
         extra.prepare(&ctx),
@@ -353,7 +353,7 @@ fn profile_must_cover_the_host_comparison_only_when_needed() -> Result<()> {
 #[cfg(feature = "parallel")]
 #[test]
 fn worker_ceiling_changes_mixed_placement_before_execution() -> Result<()> {
-    let mut tick = Field::new([])?;
+    let mut tick = support::manifest().field(support::record(), [])?;
     let program = program(&mut tick, true, Automatic)?;
     let two = cpu_profile("tick", 12_000, 9_000)?;
     let four = CpuProfile::new(
@@ -409,3 +409,5 @@ fn worker_ceiling_changes_mixed_placement_before_execution() -> Result<()> {
     }
     Ok(())
 }
+
+mod support;
