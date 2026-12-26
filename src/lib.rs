@@ -45,6 +45,8 @@ mod manifest;
 pub use manifest::{
     Binding, Counter, Flag, Label, Manifest, Precision, Specialization, StorageDomain,
 };
+mod named;
+pub use named::{Dynamics, Initial, NamedState, Simulation};
 mod observe;
 mod plan;
 mod portable;

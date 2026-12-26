@@ -353,3 +353,19 @@ The operation owner supplies hardware discovery and resident implementations. Wi
 Inspect placement before execution and read the report after each completed block or failure. Steps are absolute, including any restored prefix. A managed host subtracts the starting count on resume. Counts describe complete numerical steps, independent of launch count.
 
 Compare keys from each provider's own validated v1 archive and schema. The model identity, revision, device classes, operation order, fields and step must match. The key is ephemeral and cannot be used for import. For qualified continuation across providers use the migration contract.
+
+## Named records
+
+A `model!` declaration associates immutable parameters with a `state!` record
+inside a real module. `Dynamics::manifest` takes the group's binding and an
+observer. It packs the record into one real field in declaration order.
+Each host step reads the previous snapshot by value and publishes a complete
+successor only on success. The generated packing uses a fixed slice pattern
+with no per-step heap allocation. A model must keep its step deterministic.
+
+`Simulation::register` uses the field names joined by hyphens as the
+checkpoint key. A renamed or reordered coordinate changes the key. The
+schema also verifies the element type. Hosts remain responsible for model
+identity, coefficient compatibility and revision selection. This path is
+intended for small homogeneous real records. Use domain-specific programs
+for grids, integer labels, mixed layouts or resident device evolution.

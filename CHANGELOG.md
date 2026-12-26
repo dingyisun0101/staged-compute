@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.5.1 · 2026-12-26
+
+Use `model!` and `state!` for named real records. Attach a pure or fallible
+step with `initialize` and `evolve` or `try_evolve`. Manifestation packs the
+initial coordinates and binds one atomic transition. The observation and
+checkpoint interfaces retain the original host grant and coordinate order.
+
 ## 0.5.0 · 2026-12-26
 
 Breaking change. Resolve the model through `Executor::manifest` or `Precision::prepare`. Use `specialize!` for real arithmetic. Direct constructors for fields, transitions, measurements, programs and device bindings are private. Custom executors supply their manifest. See the README and contract for migration examples.

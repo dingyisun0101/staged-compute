@@ -4,32 +4,50 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 ```toml
 [dependencies]
-staged-compute = "0.5.0"
+staged-compute = "0.5.1"
 ```
 
 Choose precision once when preparing the simulation. A managed host supplies the
 manifest via `Executor`. Standalone hosts can use `ExecutionContext::with_precision`.
 The default is binary64. Resolve discrete labels and counters independently of real width.
 
-```rust
-use staged_compute::{Executor, Inputs, ExecutionResult, specialize};
+For a small state use [named coordinates](src/named.rs). Write the step in a
+separate file or in the model module. It sees one immutable snapshot and
+returns the complete next state.
 
-fn step(ctx: &impl Executor) -> ExecutionResult<()> {
-    specialize!(ctx.manifest(), |fields, Real| {
-        let mut x = fields.real([1])?;
-        let mut inputs = Inputs::new();
-        inputs.bind(&x, [1.0 as Real])?;
-        let update = fields.ordered(&mut x, |mut dst| {
-            dst.update("advance", |old, new| {
-                new[0] = old[0] + 0.25;
-                Ok(())
-            })
-        })?;
-        let program = fields.program().transition(update);
-        ctx.start(&program, &inputs)?.advance(1)
-    })
-}
+```rust
+use staged_compute::{real_module, specialize, ExecutionContext, Executor};
+
+real_module! { mod motion {
+    staged_compute::model! {
+        parameters Rates { dt: Real }
+        state Phase { position: Real, velocity: Real }
+    }
+
+    fn drift(s: Phase, p: &Rates) -> Phase {
+        Phase { position: s.position + p.dt * s.velocity, ..s }
+    }
+
+    pub(crate) fn prepare(fields: Fields) -> staged_compute::Result<staged_compute::Simulation<f64>> {
+        let initial = Phase { position: 1., velocity: 2. };
+        Rates { dt: 0.5 }.initialize(initial).evolve("drift", drift)
+            .manifest(fields, |s, _| s.position as f64)
+    }
+}}
+
+let ctx = ExecutionContext::declare();
+let simulation = specialize!(ctx.manifest(), motion, |fields, model| {
+    model::prepare(fields)?
+});
+let mut run = simulation.start(&ctx)?;
+run.advance(2)?;
+assert_eq!(simulation.sample(run.state())?, 3.);
 ```
+
+The observation above exports a common reporting type. All coordinates and
+updates use the selected precision. Use `try_evolve` for a fallible step.
+The [checkpoint test](tests/named.rs) demonstrates layout checks. For
+grids and resident device plans, use the domain library's bulk operations.
 
 Use `real_module!` for algorithms that span several functions. A manifest also
 owns measurements and device providers. Programs reject mismatched field groups
