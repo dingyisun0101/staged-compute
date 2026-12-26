@@ -69,6 +69,16 @@ impl CheckpointSchema {
     /// Host addresses, preparation slots and workspace assignments never
     /// enter the record. A reversed input or a changed read version matters.
     pub(super) fn header(&self, migration: Option<(&[u8], Device, &str)>) -> Result<Vec<u8>> {
+        self.describe(migration, self.plan.provider())
+    }
+
+    /// Use the same sorted field identities and logical instruction versions
+    /// for both comparison and serialization.
+    fn describe(
+        &self,
+        migration: Option<(&[u8], Device, &str)>,
+        provider: &str,
+    ) -> Result<Vec<u8>> {
         let p = &self.plan.inner;
         if self.entries.len() != p.fields.len() + p.initializers.len() {
             return Err(Error::CheckpointSchema(
@@ -76,7 +86,7 @@ impl CheckpointSchema {
             ));
         }
         let (mut out, provider) = match migration {
-            None => (MAGIC.to_vec(), self.plan.provider()),
+            None => (MAGIC.to_vec(), provider),
             Some((contract, _, provider)) => {
                 let mut out = MIGRATION.to_vec();
                 out.extend_from_slice(contract);
@@ -186,6 +196,24 @@ impl CheckpointSchema {
     /// [crate::Run::restore]. The checksum detects accidents. Use trusted records.
     pub fn import(&self, bytes: &[u8]) -> Result<Checkpoint> {
         self.decode(self.checked_body(bytes, &self.header(None)?)?)
+    }
+
+    /// Validate a v1 checkpoint against its own plan, including provider and
+    /// checksum. Return a comparison-only key for exact equality across
+    /// providers on the same device class. The key includes the model, schema,
+    /// operation order, step count, every field and initial observation.
+    ///
+    /// The key cannot be imported. Equality does not qualify continuation on
+    /// another provider. Use [Self::bitwise_migration] for that purpose.
+    pub fn comparison_key(&self, bytes: &[u8]) -> Result<Vec<u8>> {
+        let body = self.checked_body(bytes, &self.header(None)?)?;
+        self.decode(body)?;
+        let mut key = self.describe(None, "")?;
+        key.drain(..MAGIC.len());
+        key.try_reserve_exact(body.len())
+            .map_err(|_| Error::AllocationFailed)?;
+        key.extend_from_slice(body);
+        Ok(key)
     }
 
     /// Validate a record against a locally built header before any decoding.

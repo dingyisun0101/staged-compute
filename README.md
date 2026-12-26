@@ -4,8 +4,10 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 ```toml
 [dependencies]
-staged-compute = "0.3.1"
+staged-compute = "0.4.0"
 ```
+
+For an existing program, call `program.start(&ExecutionContext::declare().prefer_gpu(), inputs)` and inspect `run.execution_report()`. Use `require_gpu()` to reject a host plan. These choices use the operation owner's registered providers without requiring timing guesses. For measured automatic choice, supply a profile or calibration. The [shared execution interface](docs/CONTRACT.md#shared-execution) lets a solver use either a local context or its host's managed run.
 
 Upgrading from 0.2.0 requires changes to the API and feature selection. See the [release notes](CHANGELOG.md).
 

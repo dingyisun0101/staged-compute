@@ -40,6 +40,13 @@ fn grant_projection_and_failed_batch_recovery() -> Result<()> {
         move |_, inputs| Ok(Broken(inputs.get(&a)?.to_vec(), inputs.get(&b)?.to_vec())),
     )?;
     let program = Program::declare().transition(step).retain(&sum);
+    let explicit = program.prepare(&ExecutionContext::declare().prefer_gpu())?;
+    assert_eq!(explicit.placement(), Some(Gpu));
+    assert_eq!(explicit.projected_costs(), None);
+    assert!(matches!(
+        program.prepare(&ExecutionContext::declare().grant_unpriced_gpu()),
+        Err(Error::MissingCostEvidence)
+    ));
     let cost = Projection {
         cpu_ps: 1000,
         gpu_ps: 100,

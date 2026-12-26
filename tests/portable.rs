@@ -291,3 +291,27 @@ fn changing_a_read_version_or_exchanging_equal_fields_is_incompatible() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn comparison_is_checked_and_cannot_be_imported() -> Result<()> {
+    let a = Counter::new(false)?;
+    let b = Counter::new(true)?;
+    let schema = a.schema(false)?;
+    let mut run = a.run()?;
+    let mut wire = schema.export(&run.checkpoint()?)?;
+    let key = schema.comparison_key(&wire)?;
+    assert!(schema.import(&key).is_err());
+    let other = b.schema(true)?;
+    assert_eq!(
+        key,
+        other.comparison_key(&other.export(&b.run()?.checkpoint()?)?)?
+    );
+    run.execute_steps(3)?;
+    assert_ne!(
+        key,
+        schema.comparison_key(&schema.export(&run.checkpoint()?)?)?
+    );
+    *wire.last_mut().unwrap() ^= 1;
+    assert_eq!(schema.comparison_key(&wire), Err(Error::InvalidCheckpoint));
+    Ok(())
+}

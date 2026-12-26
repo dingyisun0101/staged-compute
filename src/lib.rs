@@ -37,6 +37,7 @@ mod alternatives;
 mod calibration;
 mod device;
 mod error;
+mod execution;
 mod field;
 mod fixed;
 mod observe;
@@ -65,6 +66,7 @@ pub use device::{
     TransferCost,
 };
 pub use error::{Error, Result};
+pub use execution::{Evolution, ExecutionReport, ExecutionResult, Executor};
 pub use field::{Element, Field, Inputs, Source};
 pub use fixed::FixedTable;
 pub use observe::{Measurement, Observable};

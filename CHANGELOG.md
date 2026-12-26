@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.4.0 · 2026-12-26
+
+Use `Executor` and `Evolution` in models shared between standalone and managed hosts. `Program::start` is the one-run path. Placement preferences and requirements support unpriced GPU admission. `Run::execution_report` distinguishes selected devices, provider and confirmed steps. `CheckpointSchema::comparison_key` validates exact state equality across providers without relaxing the restore contract.
+
 ## 0.3.1 · 2026-12-24
 
 Hosts can attach a shared reservation with `ExecutionContext::with_resource_guard`.

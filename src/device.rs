@@ -167,6 +167,7 @@ impl TransferCost {
 
 #[derive(Clone, Debug)]
 pub(crate) enum GpuCost {
+    Unpriced,
     Linear(Projection),
     Profile(CostProfile),
 }
@@ -244,6 +245,29 @@ impl ExecutionContext {
         self.changed_grant();
         self.limit = Some(self.limit.map_or(bytes, |limit| limit.min(bytes)));
         self
+    }
+
+    /// Admit a device without inventing performance measurements. Use an
+    /// explicit placement, a bounded calibration or a memory constraint to
+    /// decide between two viable implementations.
+    #[must_use]
+    pub fn grant_unpriced_gpu(mut self) -> Self {
+        self.changed_grant();
+        self.gpu = Some(GpuCost::Unpriced);
+        self
+    }
+
+    /// Prefer registered GPU implementations. Missing or incompatible
+    /// providers can fall back to CPU. Does not initialize a driver itself.
+    #[must_use]
+    pub fn prefer_gpu(self) -> Self {
+        self.grant_unpriced_gpu().select_device(Preferred(Gpu))
+    }
+
+    /// Require a resident GPU plan. Preparation fails if none is available.
+    #[must_use]
+    pub fn require_gpu(self) -> Self {
+        self.grant_unpriced_gpu().select_device(Required(Gpu))
     }
 
     /// Admit registered GPU implementations. No GPU is granted by default.
@@ -388,6 +412,7 @@ impl ExecutionContext {
             reason = Reason::MissingTransferCost;
         } else if let (Some(cost), Some(gpu)) = (&self.gpu, candidate) {
             data.projection = match cost {
+                GpuCost::Unpriced => None,
                 GpuCost::Linear(linear) => Some(linear.costs(gpu.len)?),
                 GpuCost::Profile(profile) => profile.costs(placement, gpu.name, gpu.len)?,
             };

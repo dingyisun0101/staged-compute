@@ -341,3 +341,13 @@ retain the same admission through the plan. Attaching another guard preserves
 earlier guards. Exported bytes do not retain live objects. Guard lifetime
 provides ownership only. The caller must configure matching device and worker
 limits and synchronize operations. The executor does not acquire new capacity.
+
+## Shared execution
+
+Use `Executor` and `Evolution` in models shared between standalone and managed hosts. `Program::start` is the one-run path. Placement preferences and requirements support unpriced GPU admission. `Run::execution_report` distinguishes selected devices, provider and confirmed steps. `CheckpointSchema::comparison_key` validates exact state equality across providers without relaxing the restore contract.
+
+The operation owner supplies hardware discovery and resident implementations. Without one, a preferred GPU can fall back with a reason and a required GPU fails preparation. With two feasible choices and automatic placement, an unpriced grant requires calibration or a price. It never implies a speedup.
+
+Inspect placement before execution and read the report after each completed block or failure. Steps are absolute, including any restored prefix. A managed host subtracts the starting count on resume. Counts describe complete numerical steps, independent of launch count.
+
+Compare keys from each provider's own validated v1 archive and schema. The model identity, revision, device classes, operation order, fields and step must match. The key is ephemeral and cannot be used for import. For qualified continuation across providers use the migration contract.
