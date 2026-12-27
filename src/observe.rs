@@ -165,6 +165,13 @@ pub trait Observable: private::Sealed {
     fn observe_from(&self, run: &Run) -> Result<Self::Output>;
 }
 
+impl<T: Clone + Send + Sync + 'static, V> private::Sealed for crate::Readout<T, V> {}
+impl<T: Clone + Send + Sync + 'static, V> Observable for crate::Readout<T, V> {
+    type Output = V;
+    fn observe_from(&self, run: &Run) -> Result<V> {
+        self.read(run)
+    }
+}
 impl<T: Element> private::Sealed for Field<T> {}
 impl<T: Element> Observable for Field<T> {
     type Output = Vec<T>;

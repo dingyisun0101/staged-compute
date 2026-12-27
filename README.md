@@ -4,8 +4,10 @@ Declare typed fields and consumer-defined operations. Prepare the program once, 
 
 ```toml
 [dependencies]
-staged-compute = "0.5.2"
+staged-compute = "0.5.3"
 ```
+
+Use [the value contract](docs/CONTRACT.md#scientific-values) for named heterogeneous states and interpreted observations.
 
 Choose precision once when preparing the simulation. A managed host supplies the
 manifest via `Executor`. Standalone hosts can use `ExecutionContext::with_precision`.

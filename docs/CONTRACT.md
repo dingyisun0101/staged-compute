@@ -369,3 +369,21 @@ schema also verifies the element type. Hosts remain responsible for model
 identity, coefficient compatibility and revision selection. This path is
 intended for small homogeneous real records. Use domain-specific programs
 for grids, integer labels, mixed layouts or resident device evolution.
+
+## Scientific values
+
+Models declare quantities, axes, laws, observation boundaries and update order.
+Math establishes numerical meaning and Physics supplies physical roles.
+Workflow chooses representation at study preparation. Compute owns layout,
+publication, placement and retention. Numerical choices that change the model
+or estimator must be explicit in the scientific declaration.
+
+Use `Binding::state` for a native transition on a named record of resolved
+quantities. Each step sees an immutable old state and a proposed state initialized
+from it. An error discards the proposal. Use independently cloned values without
+shared mutable interiors. This host facility is outside recurring device plans
+and checkpoint capture. Use a managed program for those capabilities.
+
+Use `Measurement::interpret` to return a mathematical object with the original
+axes. Retention charges the original encoded payload. Interpretation occurs on
+the observed copy, also for retained initial values.

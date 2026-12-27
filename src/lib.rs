@@ -34,6 +34,8 @@
 //! # Ok::<(), staged_compute::Error>(())
 //! ```
 
+mod values;
+pub use values::{EvolutionState, Readout};
 mod alternatives;
 mod calibration;
 mod device;

@@ -1,5 +1,9 @@
 # Release notes
 
+## 0.5.3
+
+Retain mathematical roles through observation. A manifested native transition can now publish a complete named state with failure rollback.
+
 ## 0.5.2 · 2026-12-26
 
 Resolve mixed inputs through `parameters!` and pack scalar or plane records
